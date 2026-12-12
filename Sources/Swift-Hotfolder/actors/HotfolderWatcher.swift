@@ -11,6 +11,11 @@ import os.log
 
 @globalActor
 public final actor HotfolderWatcher: GlobalActor {
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "hotfolder_logger",
+        category: String(describing: HotfolderWatcher.self)
+    )
+
     private let fileManager: FileManager
     private var hotfolders: Set<Hotfolder>
     private var knownFiles: [Hotfolder: [URL: Date]]
@@ -68,10 +73,6 @@ public final actor HotfolderWatcher: GlobalActor {
         self.watcherConfig = watcherConfig
     }
 
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "hotfolder_logger",
-        category: String(describing: HotfolderWatcher.self)
-    )
     
     ///  Stops the  HotfolderWatcher to watch the Hotfolders
     /// - Returns: false if the HotfolderWatcher already don#t monitore the Hotfolders or true if it stopps.
@@ -131,7 +132,7 @@ public final actor HotfolderWatcher: GlobalActor {
     }
 
     /// Append a Hotfolder to the monitored Hotfolders
-    /// - If the `create_non_existing_folders` in your WatcherConfig are **true** (default) the Hotfolder will be created if it not exists.
+    /// - If the `create_non_existing_folders` in your WatcherConfig is **true** (default) the Hotfolder will be created if it not exists.
     /// - Returns: you a **Result** of the success or an error if the Hotfolder can't be created.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)

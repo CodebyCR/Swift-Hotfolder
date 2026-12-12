@@ -12,7 +12,7 @@ let package = Package(
         .library(
             name: "Swift-Hotfolder",
             targets: ["Swift-Hotfolder"]
-        ),
+        )
     ],
 
     dependencies: [],
@@ -25,7 +25,7 @@ let package = Package(
             resources: [],
             swiftSettings: [
                 .enableUpcomingFeature("SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES"),
-                .enableExperimentalFeature("StrictConcurrency=targeted", .when(platforms: [.macOS])),
+                .enableExperimentalFeature("StrictConcurrency=strict"),
             ]),
 
         .testTarget(
@@ -34,6 +34,5 @@ let package = Package(
             resources: [
                 .process("Resources/watcher_config.json"),
             ]),
-    ],
-    swiftLanguageVersions: [.v5]
+    ]
 )
