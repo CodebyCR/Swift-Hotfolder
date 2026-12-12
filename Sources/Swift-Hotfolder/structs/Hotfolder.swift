@@ -27,12 +27,29 @@ public struct Hotfolder {
 
     @available(macOS, introduced: 14)
     public init?(atPath path: String) {
-        guard let checkedPath = URL(string: path) else {
-            // Undecodable URL
-            return nil
-        }
+        // A file system path, not a URL string: `URL(string:)` fails on spaces and drops the file scheme.
+        guard !path.isEmpty else { return nil }
+        self.path = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+    }
 
-        self.path = checkedPath
+    /// All changes of this Hotfolder as an async sequence, the successor of the three Combine subjects.
+    ///
+    /// ```swift
+    /// for await change in hotfolder.changes {
+    ///     if case .created(let url) = change { … }
+    /// }
+    /// ```
+    /// - Since: 2.0.0
+    @available(macOS, introduced: 14)
+    public var changes: AsyncStream<Change> {
+        AsyncStream { continuation in
+            let subscriptions = Subscriptions([
+                createSubject.sink { continuation.yield(.created($0)) },
+                modifySubject.sink { continuation.yield(.modified($0)) },
+                deleteSubject.sink { continuation.yield(.deleted($0)) },
+            ])
+            continuation.onTermination = { _ in subscriptions.cancel() }
+        }
     }
 
     
@@ -75,3 +92,19 @@ extension Hotfolder: Hashable {
     }
 }
 
+/// Keeps the Combine subscriptions behind `changes` alive until the stream ends.
+private final class Subscriptions: @unchecked Sendable {
+    private var cancellables: [AnyCancellable]
+    private let lock = NSLock()
+
+    init(_ cancellables: [AnyCancellable]) {
+        self.cancellables = cancellables
+    }
+
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancellables.forEach { $0.cancel() }
+        cancellables.removeAll()
+    }
+}
