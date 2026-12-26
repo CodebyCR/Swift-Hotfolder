@@ -166,7 +166,7 @@ struct HotfolderWatcherTests {
     func maxHotfolderCount() async throws {
         let watcher = HotfolderWatcher.shared
         await watcher.stop()
-        try await watcher.setup(try #require(try WatcherConfig(maxHotfolderCount: 1)))
+        try await watcher.setup(try WatcherConfig(maxHotfolderCount: 1))
         let first = Hotfolder(at: Self.makeTemporaryFolder())
         let second = Hotfolder(at: Self.makeTemporaryFolder())
         defer { Self.cleanUp([first, second]) }
@@ -240,9 +240,9 @@ struct HotfolderWatcherTests {
     ) async throws {
         let watcher = HotfolderWatcher.shared
         await watcher.stop()
-        try await watcher.setup(try #require(try WatcherConfig(
+        try await watcher.setup(try WatcherConfig(
             watchInterval: watchInterval, enumerationOptions: options, debounceInterval: debounceInterval
-        )))
+        ))
 
         let folder = Self.makeTemporaryFolder()
         try prepare(folder)

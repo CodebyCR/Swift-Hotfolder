@@ -34,6 +34,8 @@ and in your target:
 > [!IMPORTANT]
 > Since 2.1.0 the product and module are called `Hotfolder` (before: `Swift-Hotfolder` / `import Swift_Hotfolder`).
 >
+> `WatcherConfig(...)` is no longer optional, it only throws: drop the `!` or `?` behind it.
+>
 > The module shares its name with the `Hotfolder` type, so `Hotfolder.Change` refers to the type, not
 > the module. Plain `Change`, `WatcherConfig` and `HotfolderWatcher` work as usual.
 
@@ -51,7 +53,7 @@ struct HotfolderApp {
         guard let hotfolder = Hotfolder(atPath: "~/Desktop/Inbox") else { return }
 
         let watcher = HotfolderWatcher.shared
-        try await watcher.setup(WatcherConfig(watchInterval: 0.5, enumerationOptions: [.skipsHiddenFiles])!)
+        try await watcher.setup(WatcherConfig(watchInterval: 0.5, enumerationOptions: [.skipsHiddenFiles]))
         _ = try await watcher.add(hotfolder).get()   // creates the folder if it is missing
         try await watcher.startWatching()
 
@@ -96,7 +98,7 @@ Applications often write a temporary file and delete or rename it a moment later
 downloads, office lock files). If those should not count, set a `debounceInterval`:
 
 ```Swift
-let config = try WatcherConfig(watchInterval: 0.5, debounceInterval: 2)!
+let config = try WatcherConfig(watchInterval: 0.5, debounceInterval: 2)
 try await HotfolderWatcher.shared.setup(config)
 ```
 

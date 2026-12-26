@@ -39,12 +39,14 @@ public struct WatcherConfig: Codable, Sendable {
 
     public static let `default` = WatcherConfig()
 
-    /// For maybe **unsafe** WatcherConfig created be the user of the framework.
+    /// A WatcherConfig with your own values.
+    /// - Throws: `WatcherConfigError.watcherIntervalTooShort` for a `watchInterval` below 0.1 seconds,
+    ///   `WatcherConfigError.maxHotfolderCountTooSmall` for a `maxHotfolderCount` of 0.
     /// - Parameter debounceInterval: Seconds every change of an item is held back to merge it with
     ///   what follows; 0 (default) reports every change at once. With e.g. `2`, a file that is
     ///   created and deleted within two seconds is not reported. Negative values count as 0. (Since 2.1.0)
-    ///  - Since: 1.0.0
-    public init?(
+    ///  - Since: 1.0.0; not optional since 2.1.0 (it only ever failed by throwing).
+    public init(
         createNonExistingFolders: Bool = true,
         watchInterval: Double = 1.0,
         maxHotfolderCount: UInt16 = 5,
