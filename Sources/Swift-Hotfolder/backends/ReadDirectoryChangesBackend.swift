@@ -26,28 +26,28 @@ import WinSDK
     private let invalidated = Locked(false)
 
     init(hotfolders: Set<Hotfolder>, latency: Double, options: FileManager.DirectoryEnumerationOptions) throws {
-        guard let stopEvent = unsafe CreateEventW(nil, true, false, nil) else {
+        guard let stopEvent = CreateEventW(nil, true, false, nil) else {
             throw HotfolderWatcherError.eventStreamCantBeStarted("CreateEventW failed: \(GetLastError())")
         }
         unsafe self.stopEvent = stopEvent
 
         let filter = PathFilter(options)
-        var directories: [(Hotfolder, HANDLE)] = []
+        var directories: [(Hotfolder, DirectoryHandle)] = []
         for hotfolder in hotfolders {
-            guard let directory = unsafe Self.openDirectory(hotfolder.path) else {
+            guard let directory = Self.openDirectory(hotfolder.path) else {
                 // `deinit` still runs (every property is set) and closes the stop event.
-                for (_, opened) in unsafe directories { unsafe _ = CloseHandle(opened) }
+                for (_, opened) in directories { unsafe _ = CloseHandle(opened.raw) }
                 throw HotfolderWatcherError.eventStreamCantBeStarted(
                     "The Hotfolder \(hotfolder.path.path(percentEncoded: false)) can't be opened: \(GetLastError())"
                 )
             }
-            unsafe directories.append((hotfolder, directory))
+            directories.append((hotfolder, directory))
         }
 
-        for (hotfolder, directory) in unsafe directories {
+        for (hotfolder, directory) in directories {
             let watcher = unsafe DirectoryWatcher(
                 hotfolder: hotfolder,
-                directory: directory,
+                directory: directory.raw,
                 stopEvent: stopEvent,
                 filter: filter,
                 throttle: ModificationThrottle(latency: latency)
@@ -77,8 +77,13 @@ import WinSDK
         running.wait()
     }
 
-    private static func openDirectory(_ url: URL) -> HANDLE? {
-        let path = url.withUnsafeFileSystemRepresentation { unsafe String(cString: $0!) }
+    /// An open directory handle; closed by the thread that watches it.
+    @safe private struct DirectoryHandle: @unchecked Sendable {
+        let raw: HANDLE
+    }
+
+    private static func openDirectory(_ url: URL) -> DirectoryHandle? {
+        let path = unsafe url.withUnsafeFileSystemRepresentation { unsafe String(cString: $0!) }
         let handle = unsafe path.withCString(encodedAs: UTF16.self) { name in
             unsafe CreateFileW(
                 name,
@@ -91,7 +96,7 @@ import WinSDK
             )
         }
         guard let handle = unsafe handle, unsafe handle != HANDLE(bitPattern: -1) else { return nil }
-        return unsafe handle
+        return unsafe DirectoryHandle(raw: handle)
     }
 
     /// Watches one Hotfolder on its own thread until the stop event is signalled.
@@ -112,7 +117,7 @@ import WinSDK
 
         func run() {
             defer { unsafe _ = CloseHandle(directory) }
-            guard let ioEvent = unsafe CreateEventW(nil, true, false, nil) else {
+            guard let ioEvent = CreateEventW(nil, true, false, nil) else {
                 Log.error("CreateEventW failed: \(GetLastError())")
                 return
             }
@@ -124,7 +129,7 @@ import WinSDK
             )
             defer { unsafe buffer.deallocate() }
 
-            var overlapped = OVERLAPPED()
+            var overlapped = unsafe OVERLAPPED()
             unsafe overlapped.hEvent = ioEvent
             let watchSubtree = !filter.skipsSubdirectoryDescendants
 
