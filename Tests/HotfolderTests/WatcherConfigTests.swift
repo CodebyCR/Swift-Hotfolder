@@ -1,10 +1,10 @@
 //
 //  WatcherConfigTests.swift
-//  Swift-Hotfolder
+//  Hotfolder
 //
 
 import Foundation
-@testable import Swift_Hotfolder
+@testable import Hotfolder
 import Testing
 
 @Suite("WatcherConfig")
@@ -37,7 +37,7 @@ struct WatcherConfigTests {
 
     @Test("Takes the given parameters")
     func parameters() throws {
-        let config = try #require(try WatcherConfig(createNonExistingFolders: false, watchInterval: 0.8, maxHotfolderCount: 260))
+        let config = try WatcherConfig(createNonExistingFolders: false, watchInterval: 0.8, maxHotfolderCount: 260)
         #expect(!config.createNonExistingFolders)
         #expect(config.watchInterval == 0.8)
         #expect(config.maxHotfolderCount == 260)
@@ -62,7 +62,7 @@ struct WatcherConfigTests {
 
     @Test("Reads the debounce interval", arguments: [(2.5, 2.5), (-1, 0), (0, 0)])
     func debounceInterval(given: Double, expected: Double) throws {
-        let config = try #require(try WatcherConfig(debounceInterval: given))
+        let config = try WatcherConfig(debounceInterval: given)
         #expect(config.debounceInterval == expected)
         let json = #"{"create_non_existing_folders": true, "watch_interval": 1, "max_hotfolder_count": 3, "enumeration_options": 0, "debounce_interval": \#(given)}"#
         #expect(try JSONDecoder().decode(WatcherConfig.self, from: Data(json.utf8)).debounceInterval == expected)
@@ -70,7 +70,7 @@ struct WatcherConfigTests {
 
     @Test("Encodes and decodes the enumeration options as bitmask")
     func roundTrip() throws {
-        let config = try #require(try WatcherConfig(enumerationOptions: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]))
+        let config = try WatcherConfig(enumerationOptions: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
         let decoded = try JSONDecoder().decode(WatcherConfig.self, from: JSONEncoder().encode(config))
         #expect(decoded.enumerationOptions == [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
     }

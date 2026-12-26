@@ -44,7 +44,7 @@ enum Log {
 
     #if !canImport(os)
     private static func write(_ level: String, _ message: String) {
-        FileHandle.standardError.write(Data("[Swift-Hotfolder] \(level): \(message)\n".utf8))
+        FileHandle.standardError.write(Data("[Hotfolder] \(level): \(message)\n".utf8))
     }
     #endif
 }

@@ -1,12 +1,12 @@
 //
 //  BuildingBlockTests.swift
-//  Swift-Hotfolder
+//  Hotfolder
 //
 //  The platform-independent pieces of the backends, without touching the file system.
 //
 
 import Foundation
-@testable import Swift_Hotfolder
+@testable import Hotfolder
 import Testing
 
 @Suite("PathFilter")

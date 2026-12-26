@@ -20,7 +20,7 @@ import Foundation
         let path: String
     }
 
-    private let queue = DispatchQueue(label: "Swift-Hotfolder.FSEvents")
+    private let queue = DispatchQueue(label: "Hotfolder.FSEvents")
     private let roots: [Root]
     private let filter: PathFilter
     private let sink: any ChangeSink
