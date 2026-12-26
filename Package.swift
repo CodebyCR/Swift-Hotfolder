@@ -1,14 +1,27 @@
-// swift-tools-version: 5.10
+// swift-tools-version: 6.2
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 
 import PackageDescription
 
+/// Settings for every target: Swift 6 mode with complete concurrency checking, strict memory safety and the
+/// upcoming features that become the default in a later language mode. Warnings are errors.
+/// No `unsafeFlags`: they would forbid using this package as a dependency.
+let strictSettings: [SwiftSetting] = [
+    .strictMemorySafety(),
+    .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+    .enableUpcomingFeature("InferIsolatedConformances"),
+    .treatAllWarnings(as: .error),
+]
+
 let package = Package(
     name: "Swift-Hotfolder",
+    // Linux and Windows need no entry here; the minimum is only declared for Apple platforms.
     platforms: [.macOS(.v14)],
 
     products: [
-        // Products define the executables and libraries a package produces, making them visible to other packages.
         .library(
             name: "Swift-Hotfolder",
             targets: ["Swift-Hotfolder"]
@@ -18,21 +31,20 @@ let package = Package(
     dependencies: [],
 
     targets: [
-        // Targets are the basic building blocks of a package, defining a module or a test suite.
-        // Targets can depend on other targets in this package and products from dependencies.
         .target(
             name: "Swift-Hotfolder",
-            resources: [],
-            swiftSettings: [
-                .enableUpcomingFeature("SWIFT_UPCOMING_FEATURE_FORWARD_TRAILING_CLOSURES"),
-                .enableExperimentalFeature("StrictConcurrency=strict"),
-            ]),
+            swiftSettings: strictSettings
+        ),
 
         .testTarget(
             name: "Swift-HotfolderTests",
             dependencies: ["Swift-Hotfolder"],
             resources: [
                 .process("Resources/watcher_config.json"),
-            ]),
-    ]
+            ],
+            swiftSettings: strictSettings
+        ),
+    ],
+
+    swiftLanguageModes: [.v6]
 )

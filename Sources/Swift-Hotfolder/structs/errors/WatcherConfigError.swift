@@ -5,7 +5,7 @@
 //  Created by Christoph Rohde on 15.08.24.
 //
 
-import Foundation
+public import Foundation
 
 public enum WatcherConfigError: LocalizedError {
     case watcherIntervalTooShort(String)

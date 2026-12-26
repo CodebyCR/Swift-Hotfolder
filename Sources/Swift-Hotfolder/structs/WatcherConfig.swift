@@ -5,19 +5,26 @@
 //  Created by Christoph Rohde on 10.08.24.
 //
 
-import Foundation
+public import Foundation
 
-public struct WatcherConfig: Codable {
+public struct WatcherConfig: Codable, Sendable {
     let createNonExistingFolders: Bool
     let watchInterval: Double
     let maxHotfolderCount: UInt16
     let enumerationOptions: FileManager.DirectoryEnumerationOptions
+    /// How long every change of an item is held back to merge it with what follows; 0 means off.
+    ///
+    /// An item created and deleted again within this time is not reported at all, e.g. the temporary
+    /// file of an atomic save. A deletion followed by a creation becomes `modified`.
+    /// - Since: 2.1.0
+    let debounceInterval: Double
 
     enum CodingKeys: String, CodingKey {
         case createNonExistingFolders = "create_non_existing_folders"
         case watchInterval = "watch_interval"
         case maxHotfolderCount = "max_hotfolder_count"
         case enumerationOptions = "enumeration_options"
+        case debounceInterval = "debounce_interval"
     }
 
     /// For the **safe** default one.
@@ -27,13 +34,23 @@ public struct WatcherConfig: Codable {
         self.watchInterval = 1.0
         self.maxHotfolderCount = 5
         self.enumerationOptions = [.skipsHiddenFiles]
+        self.debounceInterval = 0
     }
 
     public static let `default` = WatcherConfig()
 
     /// For maybe **unsafe** WatcherConfig created be the user of the framework.
+    /// - Parameter debounceInterval: Seconds every change of an item is held back to merge it with
+    ///   what follows; 0 (default) reports every change at once. With e.g. `2`, a file that is
+    ///   created and deleted within two seconds is not reported. Negative values count as 0. (Since 2.1.0)
     ///  - Since: 1.0.0
-    public init?(createNonExistingFolders: Bool = true, watchInterval: Double = 1.0, maxHotfolderCount: UInt16 = 5, enumerationOptions: FileManager.DirectoryEnumerationOptions = []) throws {
+    public init?(
+        createNonExistingFolders: Bool = true,
+        watchInterval: Double = 1.0,
+        maxHotfolderCount: UInt16 = 5,
+        enumerationOptions: FileManager.DirectoryEnumerationOptions = [],
+        debounceInterval: Double = 0
+    ) throws {
         let minWatcherInterval = 0.1
         guard watchInterval >= minWatcherInterval else {
             throw WatcherConfigError.watcherIntervalTooShort("Your watcherInterval is to short ( < 0.01). Set it up to avoid unexpeted overlabs.")
@@ -47,6 +64,12 @@ public struct WatcherConfig: Codable {
         self.watchInterval = watchInterval
         self.maxHotfolderCount = maxHotfolderCount
         self.enumerationOptions = enumerationOptions
+        self.debounceInterval = Self.validDebounce(debounceInterval)
+    }
+
+    /// Negative or non-finite values switch debouncing off.
+    private static func validDebounce(_ seconds: Double) -> Double {
+        seconds.isFinite && seconds > 0 ? seconds : 0
     }
 
     /// Custom initializer to decode from any Decoder
@@ -60,6 +83,11 @@ public struct WatcherConfig: Codable {
         // Bitmask as UInt decoding
         let rawEnumerationOptions = try container.decode(UInt.self, forKey: .enumerationOptions)
         self.enumerationOptions = FileManager.DirectoryEnumerationOptions(rawValue: rawEnumerationOptions)
+
+        // Optional, so config files written for 2.0 still load.
+        self.debounceInterval = Self.validDebounce(
+            try container.decodeIfPresent(Double.self, forKey: .debounceInterval) ?? 0
+        )
     }
 
     /// Try to read the given path to a config json file or return the 'default' WatcherConfig.

@@ -5,21 +5,16 @@
 //  Created by Christoph Rohde on 10.08.24.
 //
 
-import Combine
 import Foundation
-import os.log
 
 @globalActor
 public final actor HotfolderWatcher: GlobalActor {
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "hotfolder_logger",
-        category: String(describing: HotfolderWatcher.self)
-    )
-
     private let fileManager: FileManager
     private var hotfolders: Set<Hotfolder>
-    /// FSEvents stream over all Hotfolders while running; rebuilt when Hotfolders are added or removed.
-    private var eventStream: EventStream?
+    /// The platform's event source over all Hotfolders while running; rebuilt when Hotfolders are added or removed.
+    private var backend: (any WatchBackend)?
+    /// Receives the backend's changes: immediate, or debounced by `WatcherConfig.debounceInterval`.
+    private var sink: (any ChangeSink)?
     
     /// The WatcherConfiguration which will be used by the HotfolderWatcher.
     /// - Since: 1.0.0
@@ -77,22 +72,22 @@ public final actor HotfolderWatcher: GlobalActor {
     @discardableResult
     public final func stop() -> Bool {
         guard isRunning else {
-            Self.logger.warning("""
-            \(#file) -> \(#function) \(#line):\(#column)
-            No task is running.
-            """)
+            Log.warning("No task is running.")
             return false
         }
 
-        eventStream?.invalidate()
-        eventStream = nil
+        backend?.invalidate()
+        backend = nil
+        sink?.flush()
+        sink = nil
         isRunning = false
-        Self.logger.info("Background task stopped.")
+        Log.info("Background task stopped.")
         return true
     }
 
     /// Starts the observing processes
-    /// - Changes are delivered by FSEvents. The `watchInterval` of your WatcherConfig is the latency:
+    /// - Changes are pushed by the operating system: FSEvents on macOS, inotify on Linux and
+    ///   `ReadDirectoryChangesW` on Windows. The `watchInterval` of your WatcherConfig is the latency:
     ///   events within that time are coalesced (default 1 second).
     /// - Returns: you true if the watcher are running, else false
     /// - Throws: an error if something unexpected happends if Watcher watchs the Hotfolder(s).
@@ -101,25 +96,19 @@ public final actor HotfolderWatcher: GlobalActor {
     @discardableResult
     public final func startWatching() async throws -> Bool {
         guard !hotfolders.isEmpty else {
-            Self.logger.warning("""
-            \(#file) -> \(#function) \(#line):\(#column)
-            There are no hotfolders to observe.
-            """)
+            Log.warning("There are no hotfolders to observe.")
             return false
         }
 
         guard !isRunning else {
-            Self.logger.warning("""
-            \(#file) -> \(#function) \(#line):\(#column)
-            Task is already running.
-            """)
+            Log.warning("Task is already running.")
             return true
         }
 
         try restartEventStream()
         isRunning = true
 
-        Self.logger.info("Background task started.")
+        Log.info("Background task started.")
         return isRunning
     }
 
@@ -129,17 +118,15 @@ public final actor HotfolderWatcher: GlobalActor {
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     @discardableResult
-    public final func add(_ hotfolder: Hotfolder) -> Result<Bool, Error> {
+    public final func add(_ hotfolder: Hotfolder) -> Result<Bool, any Error> {
         guard hotfolders.count < watcherConfig.maxHotfolderCount else {
             return .failure(HotfolderWatcherError.maxHotfolderCountReached("Max hotfolder count reached"))
         }
 
-        if watcherConfig.createNonExistingFolders, !fileManager.fileExists(atPath: hotfolder.path.path) {
+        if watcherConfig.createNonExistingFolders {
             do {
+                // Succeeds when the folder already exists.
                 try fileManager.createDirectory(at: hotfolder.path, withIntermediateDirectories: true, attributes: nil)
-                #if DEBUG
-                    Self.logger.info("Hotfolder created")
-                #endif
             } catch {
                 return .failure(HotfolderWatcherError.hotfolderCantBeCreated("Hotfolder can't be created: \(error)"))
             }
@@ -163,10 +150,7 @@ public final actor HotfolderWatcher: GlobalActor {
     @discardableResult
     public final func remove(_ hotfolder: Hotfolder) -> Bool {
         guard hotfolders.remove(hotfolder) != nil else {
-            Self.logger.warning("""
-            \(#file) -> \(#function) \(#line):\(#column)
-            The given Hotfolder is not contained.
-            """)
+            Log.warning("The given Hotfolder is not contained.")
             return false
         }
 
@@ -180,15 +164,22 @@ public final actor HotfolderWatcher: GlobalActor {
         return true
     }
 
-    /// Replaces the FSEvents stream so it covers exactly the current Hotfolders.
+    /// Replaces the event source so it covers exactly the current Hotfolders.
     private func restartEventStream() throws {
-        eventStream?.invalidate()
-        eventStream = nil
+        backend?.invalidate()
+        backend = nil
+        sink?.flush()
+        sink = nil
         guard !hotfolders.isEmpty else { return }
-        eventStream = try EventStream(
+        let sink: any ChangeSink = watcherConfig.debounceInterval > 0
+            ? Debouncer(interval: watcherConfig.debounceInterval)
+            : ImmediateSink()
+        backend = try WatchBackends.start(
             hotfolders: hotfolders,
             latency: watcherConfig.watchInterval,
-            options: watcherConfig.enumerationOptions
+            options: watcherConfig.enumerationOptions,
+            sink: sink
         )
+        self.sink = sink
     }
 }
