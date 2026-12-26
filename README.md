@@ -77,6 +77,29 @@ Nothing is polled and no folder is enumerated on a timer: the operating system p
 - **Phantom changes** are reported: an item that is created and deleted within one interval arrives as
   `created` followed by `deleted`.
 - A rename arrives as `deleted` for the old path and `created` (or `modified`) for the new one.
+
+### Debouncing short-lived files
+
+Applications often write a temporary file and delete or rename it a moment later (atomic saves,
+downloads, office lock files). If those should not count, set a `debounceInterval`:
+
+```Swift
+let config = try WatcherConfig(watchInterval: 0.5, debounceInterval: 2)!
+try await HotfolderWatcher.shared.setup(config)
+```
+
+Every change of an item is then held back for that many seconds and merged with what follows:
+
+| Within the interval | Reported |
+|---|---|
+| created → deleted | nothing |
+| created → modified | `created` |
+| deleted → created (replaced) | `modified` |
+| modified → deleted | `deleted` |
+
+The window starts with an item's first change and is not extended, so a file that is written
+continuously is still reported once per interval. In a JSON config the key is `"debounce_interval"`
+(optional, default `0` = off: every change, including phantom changes, is reported at once).
 - `skipsHiddenFiles` and `skipsSubdirectoryDescendants` in `enumerationOptions` filter the events.
 - Hotfolders can be added and removed while the watcher runs.
 - If the system's event queue overflows (very many changes at once), changes are lost and a warning is logged.

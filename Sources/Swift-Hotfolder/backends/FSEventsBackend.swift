@@ -23,6 +23,7 @@ import Foundation
     private let queue = DispatchQueue(label: "Swift-Hotfolder.FSEvents")
     private let roots: [Root]
     private let filter: PathFilter
+    private let sink: any ChangeSink
     /// Only touched in `init` and `invalidate()`, never concurrently.
     private var streamRef: FSEventStreamRef?
     /// Paths reported as existing so far. FSEvents flags are cumulative (a later write to a new file
@@ -34,12 +35,18 @@ import Foundation
     private let startDate = Date()
     private static let seenLimit = 50_000
 
-    init(hotfolders: Set<Hotfolder>, latency: Double, options: FileManager.DirectoryEnumerationOptions) throws {
+    init(
+        hotfolders: Set<Hotfolder>,
+        latency: Double,
+        options: FileManager.DirectoryEnumerationOptions,
+        sink: any ChangeSink
+    ) throws {
         // Longest path first, so nested Hotfolders win over their parents.
         roots = hotfolders
             .map { Root(hotfolder: $0, path: Self.canonicalPath($0.path.path(percentEncoded: false))) }
             .sorted { $0.path.count > $1.path.count }
         filter = PathFilter(options)
+        self.sink = sink
 
         var context = unsafe FSEventStreamContext(
             version: 0,
@@ -106,7 +113,7 @@ import Foundation
         guard filter.accepts(relative) else { return }
 
         for change in changes(for: path, flags: flags) {
-            root.hotfolder.publish(change: change)
+            sink.publish(change, to: root.hotfolder)
         }
     }
 

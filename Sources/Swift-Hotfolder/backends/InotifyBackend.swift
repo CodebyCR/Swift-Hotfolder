@@ -36,14 +36,21 @@ import Android
     private let queue = DispatchQueue(label: "Swift-Hotfolder.inotify")
     private let descriptor: Int32
     private let filter: PathFilter
+    private let sink: any ChangeSink
     private var source: (any DispatchSourceRead)?
     // Only touched on `queue` (and in `init`, before the source starts).
     private var watches: [Int32: Watch] = [:]
     private var throttle: ModificationThrottle
     private let buffer: UnsafeMutableRawBufferPointer
 
-    init(hotfolders: Set<Hotfolder>, latency: Double, options: FileManager.DirectoryEnumerationOptions) throws {
+    init(
+        hotfolders: Set<Hotfolder>,
+        latency: Double,
+        options: FileManager.DirectoryEnumerationOptions,
+        sink: any ChangeSink
+    ) throws {
         filter = PathFilter(options)
+        self.sink = sink
         throttle = ModificationThrottle(latency: latency)
         descriptor = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
         guard descriptor >= 0 else {
@@ -167,7 +174,7 @@ import Android
 
     private func publish(_ change: Change, to hotfolder: Hotfolder, key: String) {
         guard throttle.admits(change, key: key) else { return }
-        hotfolder.publish(change: change)
+        sink.publish(change, to: hotfolder)
     }
 
     // MARK: Paths

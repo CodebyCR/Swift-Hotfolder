@@ -116,6 +116,50 @@ struct HotfolderWatcherTests {
         }
     }
 
+    // MARK: Debouncing
+
+    @Test("With debouncing, an item created and deleted right away is not reported")
+    func debounceDropsShortLivedItem() async throws {
+        try await withWatchedFolder(debounceInterval: 0.5) { folder, recorder in
+            let temporary = folder.appending(component: "save.tmp")
+            try Data("draft".utf8).write(to: temporary)
+            try FileManager.default.removeItem(at: temporary)
+            let kept = folder.appending(component: "kept.txt")
+            try Data("x".utf8).write(to: kept)
+
+            try await recorder.waitFor(.created(kept))
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(recorder.changes(of: temporary).isEmpty, "got \(recorder.all)")
+        }
+    }
+
+    @Test("With debouncing, a change arrives after the interval")
+    func debounceDelays() async throws {
+        try await withWatchedFolder(debounceInterval: 1.0) { folder, recorder in
+            let file = folder.appending(component: "late.txt")
+            try Data("x".utf8).write(to: file)
+            try await Task.sleep(for: .milliseconds(400))
+            #expect(recorder.changes(of: file).isEmpty, "got \(recorder.all)")
+            try await recorder.waitFor(.created(file))
+        }
+    }
+
+    @Test("With debouncing, replacing an item is reported as modified")
+    func debounceReplace() async throws {
+        let name = "report.pdf"
+        try await withWatchedFolder(debounceInterval: 0.5, prepare: { folder in
+            try Data("v1".utf8).write(to: folder.appending(component: name))
+        }) { folder, recorder in
+            let file = folder.appending(component: name)
+            try FileManager.default.removeItem(at: file)
+            try Data("v2".utf8).write(to: file)
+
+            try await recorder.waitFor { $0 == .modified(file) }
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(recorder.changes(of: file) == [.modified(file)], "got \(recorder.all)")
+        }
+    }
+
     // MARK: Watcher state
 
     @Test("Refuses more Hotfolders than configured")
@@ -189,13 +233,16 @@ struct HotfolderWatcherTests {
     /// Watches a new, empty folder for the duration of `body` and removes it afterwards.
     private func withWatchedFolder(
         watchInterval: Double = 0.1,
+        debounceInterval: Double = 0,
         options: FileManager.DirectoryEnumerationOptions = [],
         prepare: (URL) throws -> Void = { _ in },
         _ body: (URL, ChangeRecorder) async throws -> Void
     ) async throws {
         let watcher = HotfolderWatcher.shared
         await watcher.stop()
-        try await watcher.setup(try #require(try WatcherConfig(watchInterval: watchInterval, enumerationOptions: options)))
+        try await watcher.setup(try #require(try WatcherConfig(
+            watchInterval: watchInterval, enumerationOptions: options, debounceInterval: debounceInterval
+        )))
 
         let folder = Self.makeTemporaryFolder()
         try prepare(folder)

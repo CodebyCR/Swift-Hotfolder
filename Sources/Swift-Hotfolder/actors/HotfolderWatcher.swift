@@ -13,6 +13,8 @@ public final actor HotfolderWatcher: GlobalActor {
     private var hotfolders: Set<Hotfolder>
     /// The platform's event source over all Hotfolders while running; rebuilt when Hotfolders are added or removed.
     private var backend: (any WatchBackend)?
+    /// Receives the backend's changes: immediate, or debounced by `WatcherConfig.debounceInterval`.
+    private var sink: (any ChangeSink)?
     
     /// The WatcherConfiguration which will be used by the HotfolderWatcher.
     /// - Since: 1.0.0
@@ -76,6 +78,8 @@ public final actor HotfolderWatcher: GlobalActor {
 
         backend?.invalidate()
         backend = nil
+        sink?.flush()
+        sink = nil
         isRunning = false
         Log.info("Background task stopped.")
         return true
@@ -164,11 +168,18 @@ public final actor HotfolderWatcher: GlobalActor {
     private func restartEventStream() throws {
         backend?.invalidate()
         backend = nil
+        sink?.flush()
+        sink = nil
         guard !hotfolders.isEmpty else { return }
+        let sink: any ChangeSink = watcherConfig.debounceInterval > 0
+            ? Debouncer(interval: watcherConfig.debounceInterval)
+            : ImmediateSink()
         backend = try WatchBackends.start(
             hotfolders: hotfolders,
             latency: watcherConfig.watchInterval,
-            options: watcherConfig.enumerationOptions
+            options: watcherConfig.enumerationOptions,
+            sink: sink
         )
+        self.sink = sink
     }
 }

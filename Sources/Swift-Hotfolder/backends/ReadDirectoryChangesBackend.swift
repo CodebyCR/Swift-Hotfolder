@@ -25,7 +25,12 @@ import WinSDK
     private let running = DispatchGroup()
     private let invalidated = Locked(false)
 
-    init(hotfolders: Set<Hotfolder>, latency: Double, options: FileManager.DirectoryEnumerationOptions) throws {
+    init(
+        hotfolders: Set<Hotfolder>,
+        latency: Double,
+        options: FileManager.DirectoryEnumerationOptions,
+        sink: any ChangeSink
+    ) throws {
         guard let stopEvent = CreateEventW(nil, true, false, nil) else {
             throw HotfolderWatcherError.eventStreamCantBeStarted("CreateEventW failed: \(GetLastError())")
         }
@@ -50,7 +55,8 @@ import WinSDK
                 directory: directory.raw,
                 stopEvent: stopEvent,
                 filter: filter,
-                throttle: ModificationThrottle(latency: latency)
+                throttle: ModificationThrottle(latency: latency),
+                sink: sink
             )
             running.enter()
             let thread = Thread { [running] in
@@ -106,13 +112,22 @@ import WinSDK
         let stopEvent: HANDLE
         let filter: PathFilter
         var throttle: ModificationThrottle
+        let sink: any ChangeSink
 
-        init(hotfolder: Hotfolder, directory: HANDLE, stopEvent: HANDLE, filter: PathFilter, throttle: ModificationThrottle) {
+        init(
+            hotfolder: Hotfolder,
+            directory: HANDLE,
+            stopEvent: HANDLE,
+            filter: PathFilter,
+            throttle: ModificationThrottle,
+            sink: any ChangeSink
+        ) {
             self.hotfolder = hotfolder
             unsafe self.directory = directory
             unsafe self.stopEvent = stopEvent
             self.filter = filter
             self.throttle = throttle
+            self.sink = sink
         }
 
         func run() {
@@ -207,7 +222,7 @@ import WinSDK
             default: return
             }
             guard throttle.admits(change, key: relativePath.lowercased()) else { return }
-            hotfolder.publish(change: change)
+            sink.publish(change, to: hotfolder)
         }
 
         /// Windows marks hidden items with an attribute instead of a leading dot.

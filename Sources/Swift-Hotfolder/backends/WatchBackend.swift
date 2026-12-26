@@ -24,14 +24,15 @@ enum WatchBackends {
     static func start(
         hotfolders: Set<Hotfolder>,
         latency: Double,
-        options: FileManager.DirectoryEnumerationOptions
+        options: FileManager.DirectoryEnumerationOptions,
+        sink: any ChangeSink
     ) throws -> any WatchBackend {
         #if os(macOS)
-        try FSEventsBackend(hotfolders: hotfolders, latency: latency, options: options)
+        try FSEventsBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
         #elseif os(Linux) || os(Android)
-        try InotifyBackend(hotfolders: hotfolders, latency: latency, options: options)
+        try InotifyBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
         #elseif os(Windows)
-        try ReadDirectoryChangesBackend(hotfolders: hotfolders, latency: latency, options: options)
+        try ReadDirectoryChangesBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
         #else
         throw HotfolderWatcherError.eventStreamCantBeStarted("File system events are not supported on this platform.")
         #endif
