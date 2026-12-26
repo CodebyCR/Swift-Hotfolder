@@ -12,3 +12,8 @@ public enum Change {
     case modified(URL)
     case deleted(URL)
 }
+
+// MARK: - Sendable
+
+extension Change: Sendable {
+}

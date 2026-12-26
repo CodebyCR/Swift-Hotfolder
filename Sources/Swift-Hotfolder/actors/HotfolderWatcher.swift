@@ -11,10 +11,15 @@ import os.log
 
 @globalActor
 public final actor HotfolderWatcher: GlobalActor {
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "hotfolder_logger",
+        category: String(describing: HotfolderWatcher.self)
+    )
+
     private let fileManager: FileManager
     private var hotfolders: Set<Hotfolder>
-    private var knownFiles: [Hotfolder: [URL: Date]]
-    private var runLoopTask: Task<Void, Error>?
+    /// FSEvents stream over all Hotfolders while running; rebuilt when Hotfolders are added or removed.
+    private var eventStream: EventStream?
     
     /// The WatcherConfiguration which will be used by the HotfolderWatcher.
     /// - Since: 1.0.0
@@ -23,11 +28,8 @@ public final actor HotfolderWatcher: GlobalActor {
     /// Tells you if the HotfolderWatcher currently watching for changes.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
-    private(set) var isRunning: Bool {
-        didSet(watcherStarted) {
-            runTime = watcherStarted ? Date.now : nil
-            isRunning = watcherStarted
-        }
+    public private(set) var isRunning: Bool {
+        didSet { runTime = isRunning ? Date.now : nil }
     }
     
     /// The time where the HotfolderWatcher begins to start or nil.
@@ -50,7 +52,6 @@ public final actor HotfolderWatcher: GlobalActor {
         watcherConfig = WatcherConfig.default
         isRunning = false
         hotfolders = []
-        knownFiles = [:]
     }
     
     /// Set up the HotfolderWatcher with your own WatcherConfg
@@ -68,10 +69,6 @@ public final actor HotfolderWatcher: GlobalActor {
         self.watcherConfig = watcherConfig
     }
 
-    private static let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "hotfolder_logger",
-        category: String(describing: HotfolderWatcher.self)
-    )
     
     ///  Stops the  HotfolderWatcher to watch the Hotfolders
     /// - Returns: false if the HotfolderWatcher already don#t monitore the Hotfolders or true if it stopps.
@@ -87,14 +84,16 @@ public final actor HotfolderWatcher: GlobalActor {
             return false
         }
 
-        runLoopTask?.cancel()
+        eventStream?.invalidate()
+        eventStream = nil
         isRunning = false
         Self.logger.info("Background task stopped.")
         return true
     }
 
     /// Starts the observing processes
-    /// - The observe interval are depending on the `watchInterval` in your WatcherConfig (default = 1 time per second)
+    /// - Changes are delivered by FSEvents. The `watchInterval` of your WatcherConfig is the latency:
+    ///   events within that time are coalesced (default 1 second).
     /// - Returns: you true if the watcher are running, else false
     /// - Throws: an error if something unexpected happends if Watcher watchs the Hotfolder(s).
     /// - Since: 1.0.0
@@ -117,21 +116,15 @@ public final actor HotfolderWatcher: GlobalActor {
             return true
         }
 
+        try restartEventStream()
         isRunning = true
-        runLoopTask = Task {
-            do {
-                try await runBackgroundTask()
-            } catch {
-                throw error
-            }
-        }
 
         Self.logger.info("Background task started.")
         return isRunning
     }
 
     /// Append a Hotfolder to the monitored Hotfolders
-    /// - If the `create_non_existing_folders` in your WatcherConfig are **true** (default) the Hotfolder will be created if it not exists.
+    /// - If the `create_non_existing_folders` in your WatcherConfig is **true** (default) the Hotfolder will be created if it not exists.
     /// - Returns: you a **Result** of the success or an error if the Hotfolder can't be created.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
@@ -153,6 +146,13 @@ public final actor HotfolderWatcher: GlobalActor {
         }
 
         let (inserted, _) = hotfolders.insert(hotfolder)
+        if inserted, isRunning {
+            do {
+                try restartEventStream()
+            } catch {
+                return .failure(error)
+            }
+        }
         return .success(inserted)
     }
 
@@ -162,7 +162,7 @@ public final actor HotfolderWatcher: GlobalActor {
     @available(macOS, introduced: 14)
     @discardableResult
     public final func remove(_ hotfolder: Hotfolder) -> Bool {
-        guard let droppedHotfolder = hotfolders.remove(hotfolder) else {
+        guard hotfolders.remove(hotfolder) != nil else {
             Self.logger.warning("""
             \(#file) -> \(#function) \(#line):\(#column)
             The given Hotfolder is not contained.
@@ -170,79 +170,25 @@ public final actor HotfolderWatcher: GlobalActor {
             return false
         }
 
-        knownFiles.removeValue(forKey: droppedHotfolder)
+        if isRunning {
+            if hotfolders.isEmpty {
+                stop()
+            } else {
+                try? restartEventStream()
+            }
+        }
         return true
     }
 
-    private final func checkForReleasableFiles(in knownFiles: inout [Hotfolder: [String: Date]]) async {
-        for hotfolder in hotfolders where !knownFiles.keys.contains(hotfolder) {
-            knownFiles.removeValue(forKey: hotfolder)
-        }
-    }
-
-    private func runBackgroundTask() async throws {
-        var knownFiles = self.knownFiles
-        let watchInterval = UInt64(watcherConfig.watchInterval * 1_000_000_000.0)
-
-        while !Task.isCancelled {
-            try await Task.sleep(nanoseconds: watchInterval)
-
-            for hotfolder in hotfolders {
-                if knownFiles[hotfolder] == nil {
-                    knownFiles[hotfolder] = try await initializeKnownFiles(for: hotfolder)
-                }
-
-                let currentFiles = try getCurrentFiles(for: hotfolder)
-                try await checkForChanges(hotfolder: hotfolder, currentFiles: currentFiles, knownFiles: &knownFiles[hotfolder]!)
-                try await checkForDeletions(hotfolder: hotfolder, currentFiles: currentFiles, knownFiles: &knownFiles[hotfolder]!)
-            }
-        }
-    }
-
-    private final func initializeKnownFiles(for hotfolder: Hotfolder) async throws -> [URL: Date] {
-        var knownFiles: [URL: Date] = [:]
-        let enumerator = fileManager.enumerator(at: hotfolder.path, includingPropertiesForKeys: nil, options: watcherConfig.enumerationOptions)
-
-        while let filePath = enumerator?.nextObject() as? URL {
-            if let attributes = try? fileManager.attributesOfItem(atPath: filePath.path),
-               let modificationDate = attributes[.modificationDate] as? Date
-            {
-                knownFiles[filePath] = modificationDate
-            }
-        }
-
-        return knownFiles
-    }
-
-    private final func getCurrentFiles(for hotfolder: Hotfolder) throws -> [URL] {
-        let dircetoryEnumerator = fileManager.enumerator(at: hotfolder.path, includingPropertiesForKeys: nil, options: watcherConfig.enumerationOptions)
-        return dircetoryEnumerator?.allObjects as? [URL] ?? []
-    }
-
-    private final func checkForChanges(hotfolder: Hotfolder, currentFiles: [URL], knownFiles: inout [URL: Date]) async throws {
-        for filePath in currentFiles {
-            if let attributes = try? fileManager.attributesOfItem(atPath: filePath.path),
-               let modificationDate = attributes[.modificationDate] as? Date
-            {
-                if let knownDate = knownFiles[filePath] {
-                    if modificationDate != knownDate {
-                        knownFiles[filePath] = modificationDate
-                        hotfolder.modifySubject.send(filePath)
-                    }
-                } else {
-                    knownFiles[filePath] = modificationDate
-                    hotfolder.createSubject.send(filePath)
-                }
-            }
-        }
-    }
-
-    private final func checkForDeletions(hotfolder: Hotfolder, currentFiles: [URL], knownFiles: inout [URL: Date]) async throws {
-        for filePath in knownFiles.keys {
-            if !currentFiles.contains(filePath) {
-                knownFiles.removeValue(forKey: filePath)
-                hotfolder.deleteSubject.send(filePath)
-            }
-        }
+    /// Replaces the FSEvents stream so it covers exactly the current Hotfolders.
+    private func restartEventStream() throws {
+        eventStream?.invalidate()
+        eventStream = nil
+        guard !hotfolders.isEmpty else { return }
+        eventStream = try EventStream(
+            hotfolders: hotfolders,
+            latency: watcherConfig.watchInterval,
+            options: watcherConfig.enumerationOptions
+        )
     }
 }

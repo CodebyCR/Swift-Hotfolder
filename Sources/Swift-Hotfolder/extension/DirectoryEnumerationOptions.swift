@@ -7,7 +7,7 @@
 
 import Foundation
 
-extension FileManager.DirectoryEnumerationOptions: Codable {
+extension FileManager.DirectoryEnumerationOptions: @retroactive Codable {
     // Encode DirectoryEnumerationOptions as its raw value (UInt)
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()

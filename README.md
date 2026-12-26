@@ -59,3 +59,28 @@ struct HotfolderApp {
     }
 }
 ```
+
+### Async sequence (2.0)
+
+Instead of the three Combine subjects you can iterate all changes of a Hotfolder:
+
+```Swift
+let hotfolder = Hotfolder(at: URL(fileURLWithPath: "/Users/USER_NAME/Desktop/Inbox"))
+await HotfolderWatcher.shared.add(hotfolder)
+try await HotfolderWatcher.shared.startWatching()
+
+for await change in hotfolder.changes {
+    switch change {
+    case .created(let url): print("Created: \(url.path)")
+    case .modified(let url): print("Modified: \(url.path)")
+    case .deleted(let url): print("Deleted: \(url.path)")
+    }
+}
+```
+
+### How changes are detected
+
+Since 2.0 the watcher uses **FSEvents**: macOS reports changes, nothing is polled and no folder is
+enumerated. `watchInterval` in the `WatcherConfig` is the latency, events within that time are coalesced.
+Hotfolders can be added and removed while the watcher runs. `skipsHiddenFiles` and
+`skipsSubdirectoryDescendants` in `enumerationOptions` filter the events.

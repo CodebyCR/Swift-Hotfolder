@@ -11,13 +11,15 @@ enum HotfolderWatcherError: LocalizedError {
     case hotfolderCantBeCreated(String)
     case maxHotfolderCountReached(String)
     case hotfolderWatcherCurrentlyRun(String)
+    case eventStreamCantBeStarted(String)
 
     public var errorDescription: String? {
         switch self {
         case
             .hotfolderCantBeCreated(let message),
             .maxHotfolderCountReached(let message),
-            .hotfolderWatcherCurrentlyRun(let message):
+            .hotfolderWatcherCurrentlyRun(let message),
+            .eventStreamCantBeStarted(let message):
             return message
         }
     }

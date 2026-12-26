@@ -27,10 +27,7 @@ final class InitWatcherConfigTests: XCTestCase {
 
         guard let watcherConfigFromJson = try? loadingResult.get() else {
             if case .failure(let error) = loadingResult {
-                print("""
-                Error in 'InitWatcherConfigTests.testInitWatcherConfigWithJsonFile()':
-                \(error)
-                """)
+                XCTFail("Loading watcher_config.json failed: \(error)")
             }
             return
         }
