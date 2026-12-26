@@ -161,6 +161,18 @@ struct FSEventsMappingTests {
         #expect(FSEventsBackend.changes(for: url, flags: removed, exists: false, seen: false, preexisting: { true }) == [.deleted(url)])
     }
 
+    @Test("An item replaced within one window is deleted and created (coalesced flags)")
+    func replaced() {
+        let replaced = flags(kFSEventStreamEventFlagItemRemoved, kFSEventStreamEventFlagItemCreated)
+        #expect(FSEventsBackend.changes(for: url, flags: replaced, exists: true, seen: false, preexisting: { false })
+            == [.deleted(url), .created(url)])
+        // The removal was reported already: the flag is history, the item is just new.
+        #expect(FSEventsBackend.changes(for: url, flags: replaced, exists: true, seen: false, reportedGone: true, preexisting: { false })
+            == [.created(url)])
+        // With debouncing this becomes one modification.
+        #expect(Debouncer.merge(.deleted(url), .created(url)) == .modified(url))
+    }
+
     @Test("Symlinks are resolved like FSEvents reports them")
     func canonicalPath() {
         #expect(FSEventsBackend.canonicalPath("/tmp") == "/private/tmp")

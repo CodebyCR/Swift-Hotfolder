@@ -122,10 +122,12 @@ import Foundation
         let wasSeen = seen.contains(path)
         let exists = FileManager.default.fileExists(atPath: path)
         if !exists, !wasSeen, gone.contains(path) { return [] }
-        let decision = Self.changes(for: url, flags: flags, exists: exists, seen: wasSeen, preexisting: {
+        let decision = Self.changes(
+            for: url, flags: flags, exists: exists, seen: wasSeen, reportedGone: gone.contains(path)
+        ) {
             let created = (try? FileManager.default.attributesOfItem(atPath: path)[.creationDate]) as? Date
             return created.map { $0 < self.startDate } ?? false
-        })
+        }
 
         switch decision.last {
         case .deleted:
@@ -145,12 +147,14 @@ import Foundation
     /// - Parameters:
     ///   - exists: Whether the item is there now.
     ///   - seen: Whether this stream already reported the item as existing.
+    ///   - reportedGone: Whether this stream already reported the item as deleted (its removed flag is old).
     ///   - preexisting: Whether the item was created before the stream started (only asked when needed).
     static func changes(
         for url: URL,
         flags: FSEventStreamEventFlags,
         exists: Bool,
         seen: Bool,
+        reportedGone: Bool = false,
         preexisting: () -> Bool
     ) -> [Change] {
         func has(_ flag: Int) -> Bool { flags & FSEventStreamEventFlags(flag) != 0 }
@@ -176,6 +180,9 @@ import Foundation
         }
         // First sighting: new, unless it is an older item that was changed or moved in place.
         if created || renamed {
+            // Removed and there again within one latency window: the item was replaced (deleted and
+            // created anew, or another file moved onto it). Report both, so neither change is lost.
+            if removed, !reportedGone { return [.deleted(url), .created(url)] }
             return preexisting() ? [.modified(url)] : [.created(url)]
         }
         return modified ? [.modified(url)] : []
