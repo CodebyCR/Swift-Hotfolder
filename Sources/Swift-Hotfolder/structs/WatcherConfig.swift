@@ -5,9 +5,9 @@
 //  Created by Christoph Rohde on 10.08.24.
 //
 
-import Foundation
+public import Foundation
 
-public struct WatcherConfig: Codable {
+public struct WatcherConfig: Codable, Sendable {
     let createNonExistingFolders: Bool
     let watchInterval: Double
     let maxHotfolderCount: UInt16

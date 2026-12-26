@@ -1,7 +1,13 @@
-@preconcurrency import Combine
-import Foundation
+#if canImport(Combine)
+// PassthroughSubject locks internally; Combine just does not declare it Sendable.
+@preconcurrency @unsafe public import Combine
+#endif
+public import Foundation
 
-public struct Hotfolder {
+/// A folder whose changes the `HotfolderWatcher` reports.
+///
+/// Copies share their change streams; two Hotfolders are equal when their paths are.
+public struct Hotfolder: Sendable {
     // Properties
     @available(macOS, introduced: 14)
     public let path: URL
@@ -11,14 +17,18 @@ public struct Hotfolder {
         return path.lastPathComponent
     }
 
-    @available(macOS, deprecated: 26, introduced: 14)
+    private let broadcaster = ChangeBroadcaster()
+
+    #if canImport(Combine)
+    @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
     public let createSubject = PassthroughSubject<URL, Never>()
 
-    @available(macOS, deprecated: 26, introduced: 14)
+    @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
     public let modifySubject = PassthroughSubject<URL, Never>()
 
-    @available(macOS, deprecated: 26, introduced: 14)
+    @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
     public let deleteSubject = PassthroughSubject<URL, Never>()
+    #endif
 
     @available(macOS, introduced: 14)
     public init(at path: URL) {
@@ -29,10 +39,12 @@ public struct Hotfolder {
     public init?(atPath path: String) {
         // A file system path, not a URL string: `URL(string:)` fails on spaces and drops the file scheme.
         guard !path.isEmpty else { return nil }
-        self.path = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, isDirectory: true)
+        self.path = URL(fileURLWithPath: Self.expandingTilde(in: path), isDirectory: true)
     }
 
-    /// All changes of this Hotfolder as an async sequence, the successor of the three Combine subjects.
+    /// All changes of this Hotfolder as an async sequence, on every platform.
+    ///
+    /// Each access returns a new sequence that receives every change from then on; none are dropped.
     ///
     /// ```swift
     /// for await change in hotfolder.changes {
@@ -42,41 +54,34 @@ public struct Hotfolder {
     /// - Since: 2.0.0
     @available(macOS, introduced: 14)
     public var changes: AsyncStream<Change> {
-        AsyncStream { continuation in
-            let subscriptions = Subscriptions([
-                createSubject.sink { continuation.yield(.created($0)) },
-                modifySubject.sink { continuation.yield(.modified($0)) },
-                deleteSubject.sink { continuation.yield(.deleted($0)) },
-            ])
-            continuation.onTermination = { _ in subscriptions.cancel() }
-        }
+        broadcaster.makeStream()
     }
 
-    
-    /// Published a Change to the specific Subject
-    /// - Parameter change: The Change which descrips the kind of change and hold the affected URL.
+    /// Publishes a change to `changes` (and on Apple platforms to the matching Combine subject).
+    /// - Parameter change: The kind of change and the affected URL.
     @available(macOS, introduced: 14)
     public func publish(change: Change) {
+        broadcaster.publish(change)
+        #if canImport(Combine)
         switch change {
-        case .created(let url):
-            createSubject.send(url)
-        case .modified(let url):
-            modifySubject.send(url)
-        case .deleted(let url):
-            deleteSubject.send(url)
+        case .created(let url): createSubject.send(url)
+        case .modified(let url): modifySubject.send(url)
+        case .deleted(let url): deleteSubject.send(url)
         }
+        #endif
+    }
+
+    private static func expandingTilde(in path: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        let rest = path.dropFirst(path == "~" ? 1 : 2)
+        return rest.isEmpty ? home : (home.hasSuffix("/") ? home : home + "/") + rest
     }
 }
 
-//MARK: - Sendable
-
-extension Hotfolder: Sendable {}
-
-//MARK: - Equatable
+// MARK: - Equatable
 
 extension Hotfolder: Equatable {
-
-    @available(macOS, introduced: 1.0.0)
     public static func == (lhs: Hotfolder, rhs: Hotfolder) -> Bool {
         lhs.path == rhs.path
     }
@@ -85,26 +90,7 @@ extension Hotfolder: Equatable {
 // MARK: - Hashable
 
 extension Hotfolder: Hashable {
-
-    @available(macOS, introduced: 14)
     public func hash(into hasher: inout Hasher) {
         hasher.combine(path)
-    }
-}
-
-/// Keeps the Combine subscriptions behind `changes` alive until the stream ends.
-private final class Subscriptions: @unchecked Sendable {
-    private var cancellables: [AnyCancellable]
-    private let lock = NSLock()
-
-    init(_ cancellables: [AnyCancellable]) {
-        self.cancellables = cancellables
-    }
-
-    func cancel() {
-        lock.lock()
-        defer { lock.unlock() }
-        cancellables.forEach { $0.cancel() }
-        cancellables.removeAll()
     }
 }

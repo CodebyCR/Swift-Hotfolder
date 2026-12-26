@@ -1,181 +1,309 @@
 //
-//  File.swift
+//  HotfolderWatcherTests.swift
+//  Swift-Hotfolder
 //
-//
-//  Created by Christoph Rohde on 15.09.24.
+//  End-to-end tests against the real file system, with the backend of the current platform.
+//  They share `HotfolderWatcher.shared` and therefore run one after another.
 //
 
-@testable import Swift_Hotfolder
-import XCTest
+#if canImport(Combine)
 import Combine
+#endif
+import Foundation
+@testable import Swift_Hotfolder
+import Testing
 
-final class HotfolderWatcherTests: XCTestCase {
+@Suite("HotfolderWatcher", .serialized)
+struct HotfolderWatcherTests {
+    // MARK: Delivery
 
-    func testReceiveChangeEvent() async{
-        // preapare
-        let watcher: HotfolderWatcher = .shared
-        await watcher.stop()
-        guard let config = try? WatcherConfig(watchInterval: 0.4) else {
-            print("Failed to create WatcherConfig")
-            return
+    @Test("Delivers created, modified and deleted")
+    func createModifyDelete() async throws {
+        try await withWatchedFolder { folder, recorder in
+            let file = folder.appending(component: "note.txt")
+            try Data("a".utf8).write(to: file)
+            try await recorder.waitFor(.created(file))
+
+            try await Task.sleep(for: .milliseconds(400)) // beyond the latency, so it is not coalesced
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("b".utf8))
+            try handle.close()
+            try await recorder.waitFor(.modified(file))
+
+            try FileManager.default.removeItem(at: file)
+            try await recorder.waitFor(.deleted(file))
         }
-        try? await watcher.setup(config)
-
-        var cancellables: Set<AnyCancellable>  = []
-        let fileManager = FileManager.default
-        let tempDirectory = fileManager.homeDirectoryForCurrentUser
-            .appending(component: "Hotfolder_Test")
-            .appending(component: UUID().uuidString)
-
-        let hotfolder = Hotfolder(at: tempDirectory)
-        let createExpectation = XCTestExpectation(description: "Create event received.")
-        let modifyExpectation = XCTestExpectation(description: "Modify event received.")
-        let deleteExpectation = XCTestExpectation(description: "Delete event received.")
-
-        hotfolder.modifySubject.sink { _ in
-            modifyExpectation.fulfill()
-            print("modified")
-        }.store(in: &cancellables)
-
-        hotfolder.deleteSubject.sink { _ in
-            deleteExpectation.fulfill()
-            print("deleted")
-        }.store(in: &cancellables)
-
-        hotfolder.createSubject.sink { _ in
-            createExpectation.fulfill()
-            print("created")
-        }.store(in: &cancellables)
-
-        let testFile = hotfolder.path.appendingPathComponent("Test_File.txt")
-        print(testFile.path)
-
-        Task {
-            await watcher.add(hotfolder)
-            do {
-                try await watcher.startWatching()
-            } catch {
-                print(error)
-            }
-            try? await Task.sleep(for: .seconds(2))
-
-            print("create")
-            create(testFile)
-            try? await Task.sleep(for: .seconds(1))
-
-            print("modify")
-            modify(testFile)
-            try? await Task.sleep(for: .seconds(1))
-
-            print("delete")
-            delete(testFile)
-            try? await Task.sleep(for: .seconds(1))
-        }
-
-        wait(for: [createExpectation, modifyExpectation, deleteExpectation], timeout: 6.0)
     }
 
-    func testMaxHotfolderOvershot() async {
-        let fileManager = FileManager.default
-        let tempDirectory1 = fileManager.homeDirectoryForCurrentUser
-            .appending(component: "Hotfolder_Test")
-            .appending(component: UUID().uuidString)
+    @Test("Reports phantom changes: created and deleted within one interval (#11)")
+    func phantomChange() async throws {
+        // A long interval: polling would have compared two identical snapshots and seen nothing.
+        try await withWatchedFolder(watchInterval: 2.0) { folder, recorder in
+            let file = folder.appending(component: "phantom.tmp")
+            try Data("short-lived".utf8).write(to: file)
+            try FileManager.default.removeItem(at: file)
 
-        let tempDirectory2 = fileManager.homeDirectoryForCurrentUser
-            .appending(component: "Hotfolder_Test")
-            .appending(component: UUID().uuidString)
-
-        let hotfolder1 = Hotfolder(at: tempDirectory1)
-        let hotfolder2 = Hotfolder(at: tempDirectory2)
-
-        guard let config = try? WatcherConfig(maxHotfolderCount: 1) else {
-            print("Failed to create WatcherConfig")
-            return
+            try await recorder.waitFor(.deleted(file))
+            let changes = recorder.changes(of: file)
+            #expect(changes.first == .created(file), "got \(changes)")
+            #expect(changes.last == .deleted(file), "got \(changes)")
         }
+    }
 
+    @Test("Skips hidden files")
+    func hiddenFiles() async throws {
+        try await withWatchedFolder(options: [.skipsHiddenFiles]) { folder, recorder in
+            try Data().write(to: folder.appending(component: ".hidden"))
+            try FileManager.default.createDirectory(at: folder.appending(component: ".cache"), withIntermediateDirectories: true)
+            try Data().write(to: folder.appending(component: ".cache").appending(component: "inside.txt"))
+            let visible = folder.appending(component: "visible.txt")
+            try Data().write(to: visible)
+
+            try await recorder.waitFor(.created(visible))
+            try await Task.sleep(for: .milliseconds(300))
+            let names = recorder.all.map(\.url.lastPathComponent)
+            #expect(!names.contains(".hidden"), "got \(names)")
+            #expect(!names.contains(".cache"), "got \(names)")
+            #expect(!names.contains("inside.txt"), "got \(names)")
+        }
+    }
+
+    @Test("Watches folders created later, including what was written into them right away")
+    func newSubfolder() async throws {
+        try await withWatchedFolder { folder, recorder in
+            let nested = folder.appending(component: "Invoices").appending(component: "2026")
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+            let early = nested.appending(component: "early.pdf")
+            try Data("x".utf8).write(to: early)
+            try await recorder.waitFor(.created(early))
+
+            try await Task.sleep(for: .milliseconds(300))
+            let late = nested.appending(component: "late.pdf")
+            try Data("y".utf8).write(to: late)
+            try await recorder.waitFor(.created(late))
+        }
+    }
+
+    @Test("Ignores subfolder content with skipsSubdirectoryDescendants")
+    func skipsDescendants() async throws {
+        let sub = "sub"
+        try await withWatchedFolder(options: [.skipsSubdirectoryDescendants], prepare: { folder in
+            try FileManager.default.createDirectory(at: folder.appending(component: sub), withIntermediateDirectories: true)
+        }) { folder, recorder in
+            try Data().write(to: folder.appending(component: sub).appending(component: "deep.txt"))
+            let top = folder.appending(component: "top.txt")
+            try Data().write(to: top)
+
+            try await recorder.waitFor(.created(top))
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!recorder.all.contains { $0.url.lastPathComponent == "deep.txt" }, "got \(recorder.all)")
+        }
+    }
+
+    @Test("Reports a rename as the old item gone and the new one there")
+    func rename() async throws {
+        try await withWatchedFolder { folder, recorder in
+            let old = folder.appending(component: "draft.txt")
+            let new = folder.appending(component: "final.txt")
+            try Data("text".utf8).write(to: old)
+            try await recorder.waitFor(.created(old))
+            try await Task.sleep(for: .milliseconds(400))
+
+            try FileManager.default.moveItem(at: old, to: new)
+            try await recorder.waitFor(.deleted(old))
+            try await recorder.waitFor { $0 == .created(new) || $0 == .modified(new) }
+        }
+    }
+
+    // MARK: Watcher state
+
+    @Test("Refuses more Hotfolders than configured")
+    func maxHotfolderCount() async throws {
         let watcher = HotfolderWatcher.shared
-        do {
-            try await watcher.setup(config)
-        } catch {
-            print(error)
-        }
+        await watcher.stop()
+        try await watcher.setup(try #require(try WatcherConfig(maxHotfolderCount: 1)))
+        let first = Hotfolder(at: Self.makeTemporaryFolder())
+        let second = Hotfolder(at: Self.makeTemporaryFolder())
+        defer { Self.cleanUp([first, second]) }
 
-        let maxHotfolderCount = await watcher.watcherConfig.maxHotfolderCount
-        print("Max Hotfolder Count: \(maxHotfolderCount)")
-
-        await watcher.add(hotfolder1)
-        let addResult = await watcher.add(hotfolder2)
-
-        switch addResult {
-        case .success(let succcess):
-            XCTAssertFalse(succcess)
-
-        case .failure(let error):
-            XCTAssertNotNil(error)
-        }
-
-        Task {
-            await watcher.remove(hotfolder1)
-        }
-
+        #expect(try await watcher.add(first).get())
+        await #expect(throws: (any Error).self) { try await watcher.add(second).get() }
+        await watcher.remove(first)
     }
 
-    func testNonExistingHotfolderCreation() {
-        let watcher: HotfolderWatcher = .shared
-        let tempDir = FileManager.default.temporaryDirectory
-        let tempDirectory = tempDir.appendingPathComponent(UUID().uuidString)
-        let hotfolder = Hotfolder(at: tempDirectory)
+    @Test("Creates a missing Hotfolder")
+    func createsMissingFolder() async throws {
+        let watcher = HotfolderWatcher.shared
+        await watcher.stop()
+        try await watcher.setup(.default)
+        let hotfolder = Hotfolder(at: Self.temporaryFolderURL())
+        defer { Self.cleanUp([hotfolder]) }
 
+        #expect(try await watcher.add(hotfolder).get())
+        #expect(FileManager.default.fileExists(atPath: hotfolder.path.path(percentEncoded: false)))
+        await watcher.remove(hotfolder)
+    }
 
-        // current
-        Task {
-            let result = await watcher.add(hotfolder)
+    @Test("Cannot be reconfigured while running")
+    func setupWhileRunning() async throws {
+        try await withWatchedFolder { _, _ in
+            await #expect(throws: (any Error).self) { try await HotfolderWatcher.shared.setup(.default) }
+        }
+    }
 
-            switch result {
-            case .success(let added):
-                XCTAssertTrue(added)
-            case .failure(let error):
-                print(error.localizedDescription)
-                XCTAssertNoThrow(error)
+    @Test("Stops when the last Hotfolder is removed")
+    func stopsWithoutHotfolders() async throws {
+        let watcher = HotfolderWatcher.shared
+        await watcher.stop()
+        try await watcher.setup(.default)
+        let hotfolder = Hotfolder(at: Self.makeTemporaryFolder())
+        defer { Self.cleanUp([hotfolder]) }
+
+        await watcher.add(hotfolder)
+        #expect(try await watcher.startWatching())
+        #expect(await watcher.isRunning)
+        await watcher.remove(hotfolder)
+        #expect(await !watcher.isRunning)
+    }
+
+    #if canImport(Combine)
+    @Test("The deprecated Combine subjects still deliver")
+    @available(macOS, deprecated: 26)
+    func combineSubjects() async throws {
+        try await withWatchedFolder { folder, recorder in
+            let created = Locked<[URL]>([])
+            let subscription = recorder.hotfolder.createSubject.sink { url in created.withLock { $0.append(url) } }
+            defer { subscription.cancel() }
+
+            let file = folder.appending(component: "combine.txt")
+            try Data().write(to: file)
+            try await recorder.waitFor(.created(file))
+            #expect(created.withLock { $0.map(\.lastPathComponent) } == ["combine.txt"])
+        }
+    }
+    #endif
+
+    // MARK: Helpers
+
+    /// Watches a new, empty folder for the duration of `body` and removes it afterwards.
+    private func withWatchedFolder(
+        watchInterval: Double = 0.1,
+        options: FileManager.DirectoryEnumerationOptions = [],
+        prepare: (URL) throws -> Void = { _ in },
+        _ body: (URL, ChangeRecorder) async throws -> Void
+    ) async throws {
+        let watcher = HotfolderWatcher.shared
+        await watcher.stop()
+        try await watcher.setup(try #require(try WatcherConfig(watchInterval: watchInterval, enumerationOptions: options)))
+
+        let folder = Self.makeTemporaryFolder()
+        try prepare(folder)
+        let hotfolder = Hotfolder(at: folder)
+        let recorder = ChangeRecorder(hotfolder)
+        defer {
+            recorder.stop()
+            Self.cleanUp([hotfolder])
+        }
+
+        _ = try await watcher.add(hotfolder).get()
+        try await watcher.startWatching()
+        // FSEvents needs a moment until the stream delivers; inotify and Windows are ready at once.
+        try await Task.sleep(for: .milliseconds(300))
+
+        do {
+            try await body(folder, recorder)
+        } catch {
+            await watcher.remove(hotfolder)
+            throw error
+        }
+        await watcher.remove(hotfolder)
+    }
+
+    private static func temporaryFolderURL() -> URL {
+        FileManager.default.temporaryDirectory.appending(component: "Hotfolder Test \(UUID().uuidString)")
+    }
+
+    private static func makeTemporaryFolder() -> URL {
+        let url = temporaryFolderURL()
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private static func cleanUp(_ hotfolders: [Hotfolder]) {
+        for hotfolder in hotfolders {
+            try? FileManager.default.removeItem(at: hotfolder.path)
+        }
+    }
+}
+
+/// Collects the changes of a Hotfolder and waits for expected ones.
+///
+/// URLs are compared by their path below the Hotfolder: FSEvents reports resolved paths
+/// (`/private/var/…` for `/var/…`), the other backends the path as watched.
+final class ChangeRecorder: Sendable {
+    let hotfolder: Hotfolder
+    private let received = Locked<[Change]>([])
+    private let task: Task<Void, Never>
+
+    init(_ hotfolder: Hotfolder) {
+        self.hotfolder = hotfolder
+        let stream = hotfolder.changes
+        let received = self.received
+        task = Task {
+            for await change in stream {
+                received.withLock { $0.append(change) }
             }
-
-            await watcher.stop()
-        }
-
-        do {
-            try FileManager.default.removeItem(at: hotfolder.path)
-        } catch {
-            print(error.localizedDescription)
-            XCTAssertNoThrow(error)
         }
     }
 
-    // Helper Methods
+    var all: [Change] { received.withLock { $0 } }
 
-    fileprivate func create(_ testFile: URL) {
-        if (FileManager.default.createFile(atPath: testFile.path, contents: nil , attributes: nil)) {
-            print("File created successfully.")
-        } else {
-            print("File not created.")
+    func stop() { task.cancel() }
+
+    /// The changes of one item, in order, with URLs below the Hotfolder's path as given.
+    func changes(of url: URL) -> [Change] {
+        all.filter { relativePath($0.url) == relativePath(url) }.map(normalized)
+    }
+
+    func waitFor(_ expected: Change, timeout: Duration = .seconds(5)) async throws {
+        try await waitFor(timeout: timeout) { [self] change in
+            sameKind(change, expected) && relativePath(change.url) == relativePath(expected.url)
         }
     }
 
-    fileprivate func modify(_ testFile: URL) {
-        let fileContent = "This is for a Test"
-        do {
-            try fileContent.data(using: .utf8)?.write(to: testFile)
-        } catch{
-            print(error.localizedDescription)
-            XCTAssertNoThrow(error)
+    func waitFor(timeout: Duration = .seconds(5), _ matches: @Sendable (Change) -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if all.contains(where: { matches(normalized($0)) }) { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        Issue.record("Timed out. Received: \(all)")
+        throw CancellationError()
+    }
+
+    /// The change with its URL rebuilt below the Hotfolder's path as given, for comparisons with `==`.
+    private func normalized(_ change: Change) -> Change {
+        let url = relativePath(change.url).split(separator: "/")
+            .reduce(hotfolder.path) { $0.appending(component: String($1)) }
+        switch change {
+        case .created: return .created(url)
+        case .modified: return .modified(url)
+        case .deleted: return .deleted(url)
         }
     }
 
-    fileprivate func delete(_ testFile: URL) {
-        do {
-            try FileManager.default.removeItem(at: testFile)
-        } catch {
-            print(error.localizedDescription)
-            XCTAssertNoThrow(error)
+    private func relativePath(_ url: URL) -> String {
+        let folder = hotfolder.path.lastPathComponent
+        let components = url.standardizedFileURL.pathComponents
+        guard let index = components.lastIndex(of: folder) else { return url.path(percentEncoded: false) }
+        return components[(index + 1)...].joined(separator: "/")
+    }
+
+    private func sameKind(_ lhs: Change, _ rhs: Change) -> Bool {
+        switch (lhs, rhs) {
+        case (.created, .created), (.modified, .modified), (.deleted, .deleted): true
+        default: false
         }
     }
 }
