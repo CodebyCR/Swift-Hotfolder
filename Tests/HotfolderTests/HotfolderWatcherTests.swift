@@ -1,6 +1,6 @@
 //
 //  HotfolderWatcherTests.swift
-//  Swift-Hotfolder
+//  Hotfolder
 //
 //  End-to-end tests against the real file system, with the backend of the current platform.
 //  They share `HotfolderWatcher.shared` and therefore run one after another.
@@ -10,7 +10,7 @@
 import Combine
 #endif
 import Foundation
-@testable import Swift_Hotfolder
+@testable import Hotfolder
 import Testing
 
 @Suite("HotfolderWatcher", .serialized)

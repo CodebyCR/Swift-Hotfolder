@@ -40,7 +40,7 @@ final class Debouncer: ChangeSink, @unchecked Sendable {
     }
 
     private let interval: Double
-    private let queue = DispatchQueue(label: "Swift-Hotfolder.Debouncer")
+    private let queue = DispatchQueue(label: "Hotfolder.Debouncer")
     // Only touched on `queue`.
     private var pending: [String: Pending] = [:]
     private var generation = 0

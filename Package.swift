@@ -23,8 +23,8 @@ let package = Package(
 
     products: [
         .library(
-            name: "Swift-Hotfolder",
-            targets: ["Swift-Hotfolder"]
+            name: "Hotfolder",
+            targets: ["Hotfolder"]
         )
     ],
 
@@ -32,13 +32,13 @@ let package = Package(
 
     targets: [
         .target(
-            name: "Swift-Hotfolder",
+            name: "Hotfolder",
             swiftSettings: strictSettings
         ),
 
         .testTarget(
-            name: "Swift-HotfolderTests",
-            dependencies: ["Swift-Hotfolder"],
+            name: "HotfolderTests",
+            dependencies: ["Hotfolder"],
             resources: [
                 .process("Resources/watcher_config.json"),
             ],

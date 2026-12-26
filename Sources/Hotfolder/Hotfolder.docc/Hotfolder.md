@@ -1,4 +1,4 @@
-# ``Swift_Hotfolder``
+# ``Hotfolder``
 
 Monitor folders for created, modified and deleted items on macOS, Linux and Windows.
 

@@ -63,7 +63,7 @@ import WinSDK
                 watcher.run()
                 running.leave()
             }
-            thread.name = "Swift-Hotfolder.ReadDirectoryChanges"
+            thread.name = "Hotfolder.ReadDirectoryChanges"
             thread.start()
         }
     }

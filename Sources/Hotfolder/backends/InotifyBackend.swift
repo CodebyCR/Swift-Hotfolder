@@ -33,7 +33,7 @@ import Android
     private static let headerSize = MemoryLayout<inotify_event>.size
     private static let bufferSize = 64 * 1024
 
-    private let queue = DispatchQueue(label: "Swift-Hotfolder.inotify")
+    private let queue = DispatchQueue(label: "Hotfolder.inotify")
     private let descriptor: Int32
     private let filter: PathFilter
     private let sink: any ChangeSink

@@ -25,13 +25,25 @@
 .package(url: "https://github.com/CodebyCR/Swift-Hotfolder.git", from: "2.1.0")
 ```
 
+and in your target:
+
+```Swift
+.product(name: "Hotfolder", package: "Swift-Hotfolder")
+```
+
+> [!IMPORTANT]
+> Since 2.1.0 the product and module are called `Hotfolder` (before: `Swift-Hotfolder` / `import Swift_Hotfolder`).
+>
+> The module shares its name with the `Hotfolder` type, so `Hotfolder.Change` refers to the type, not
+> the module. Plain `Change`, `WatcherConfig` and `HotfolderWatcher` work as usual.
+
 Requires Swift 6.2 or later. Runs on macOS 14+, Linux and Windows.
 
 ### Example Usage
 
 ```Swift
 import Foundation
-import Swift_Hotfolder
+import Hotfolder
 
 @main
 struct HotfolderApp {

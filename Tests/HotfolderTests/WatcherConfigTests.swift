@@ -1,10 +1,10 @@
 //
 //  WatcherConfigTests.swift
-//  Swift-Hotfolder
+//  Hotfolder
 //
 
 import Foundation
-@testable import Swift_Hotfolder
+@testable import Hotfolder
 import Testing
 
 @Suite("WatcherConfig")
