@@ -10,17 +10,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   macos:
     name: macOS (FSEvents)
     runs-on: macos-latest
+    permissions:
+      # The coverage badge goes to the branch 'badges' after a push to main.
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: swift --version
-      - name: Build
-        run: swift build --build-tests
-      - name: Test
-        run: swift test
+      - name: Test with coverage
+        uses: CodebyCR/swift-llvm-cov@0.2.0
+        with:
+          fail-under-lines: 88
+          badge: true
       - name: Build release
         run: swift build -c release
 
