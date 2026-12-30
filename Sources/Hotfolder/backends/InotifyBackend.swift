@@ -2,7 +2,7 @@
 //  InotifyBackend.swift
 //  Hotfolder
 //
-//  inotify-based file system notifications for a set of Hotfolders (Linux, Android).
+//  inotify-based file system notifications for a Hotfolder (Linux, Android).
 //
 
 #if os(Linux) || os(Android)
@@ -22,12 +22,6 @@ import Android
 /// added as they appear. Their content is scanned right after the watch is set, so files written
 /// before the watch existed are still reported as created.
 @safe final class InotifyBackend: WatchBackend, @unchecked Sendable {
-    private struct Watch {
-        let root: Hotfolder
-        let rootPath: String
-        let path: String
-    }
-
     private static let mask: UInt32 = UInt32(IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_MOVED_FROM | IN_MOVED_TO)
         | UInt32(IN_ONLYDIR) | UInt32(IN_EXCL_UNLINK)
     private static let headerSize = MemoryLayout<inotify_event>.size
@@ -35,20 +29,25 @@ import Android
 
     private let queue = DispatchQueue(label: "Hotfolder.inotify")
     private let descriptor: Int32
+    private let hotfolder: Hotfolder
+    private let rootPath: String
     private let filter: PathFilter
     private let sink: any ChangeSink
     private var source: (any DispatchSourceRead)?
     // Only touched on `queue` (and in `init`, before the source starts).
-    private var watches: [Int32: Watch] = [:]
+    /// The watched directories by watch descriptor.
+    private var watches: [Int32: String] = [:]
     private var throttle: ModificationThrottle
     private let buffer: UnsafeMutableRawBufferPointer
 
     init(
-        hotfolders: Set<Hotfolder>,
+        hotfolder: Hotfolder,
         latency: Double,
         options: FileManager.DirectoryEnumerationOptions,
         sink: any ChangeSink
     ) throws {
+        self.hotfolder = hotfolder
+        rootPath = Self.fileSystemPath(of: hotfolder.path)
         filter = PathFilter(options)
         self.sink = sink
         throttle = ModificationThrottle(latency: latency)
@@ -58,10 +57,7 @@ import Android
         }
         unsafe buffer = .allocate(byteCount: Self.bufferSize, alignment: MemoryLayout<inotify_event>.alignment)
 
-        for hotfolder in hotfolders {
-            let path = Self.fileSystemPath(of: hotfolder.path)
-            addWatches(below: path, root: hotfolder, rootPath: path, reportContent: false)
-        }
+        addWatches(below: rootPath, reportContent: false)
 
         let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: queue)
         let descriptor = self.descriptor
@@ -88,13 +84,13 @@ import Android
 
     /// Watches `path` and, unless descendants are skipped, every directory below it.
     /// - Parameter reportContent: Report everything found as created (for a directory that just appeared).
-    private func addWatches(below path: String, root: Hotfolder, rootPath: String, reportContent: Bool) {
+    private func addWatches(below path: String, reportContent: Bool) {
         let wd = unsafe inotify_add_watch(descriptor, path, Self.mask)
         guard wd >= 0 else {
             Log.warning("inotify_add_watch failed for \(path): \(Self.lastError())")
             return
         }
-        watches[wd] = Watch(root: root, rootPath: rootPath, path: path)
+        watches[wd] = path
 
         let isRoot = path == rootPath
         guard isRoot || !filter.skipsSubdirectoryDescendants else { return }
@@ -104,17 +100,17 @@ import Android
             let components = Self.components(of: child, below: rootPath)
             guard filter.accepts(components) else { continue }
             if reportContent {
-                publish(.created(URL(fileURLWithPath: child)), to: root, key: child)
+                publish(.created(URL(fileURLWithPath: child)), key: child)
             }
             if !filter.skipsSubdirectoryDescendants, Self.isDirectory(child) {
-                addWatches(below: child, root: root, rootPath: rootPath, reportContent: reportContent)
+                addWatches(below: child, reportContent: reportContent)
             }
         }
     }
 
     /// Drops the watches of a directory that was moved away, and of everything below it.
     private func removeWatches(below path: String) {
-        for (wd, watch) in watches where watch.path == path || watch.path.hasPrefix(path + "/") {
+        for (wd, directory) in watches where directory == path || directory.hasPrefix(path + "/") {
             inotify_rm_watch(descriptor, wd)
             watches[wd] = nil
         }
@@ -150,29 +146,29 @@ import Android
             watches[wd] = nil
             return
         }
-        guard let watch = watches[wd], !name.isEmpty else { return }
+        guard let directory = watches[wd], !name.isEmpty else { return }
 
-        let path = watch.path + "/" + name
-        guard filter.accepts(Self.components(of: path, below: watch.rootPath)) else { return }
+        let path = directory + "/" + name
+        guard filter.accepts(Self.components(of: path, below: rootPath)) else { return }
         let url = URL(fileURLWithPath: path)
         let isDirectory = has(Int32(IN_ISDIR))
 
         if has(Int32(IN_CREATE)) || has(Int32(IN_MOVED_TO)) {
-            publish(.created(url), to: watch.root, key: path)
+            publish(.created(url), key: path)
             if isDirectory, !filter.skipsSubdirectoryDescendants {
-                addWatches(below: path, root: watch.root, rootPath: watch.rootPath, reportContent: true)
+                addWatches(below: path, reportContent: true)
             }
         } else if has(Int32(IN_DELETE)) || has(Int32(IN_MOVED_FROM)) {
-            publish(.deleted(url), to: watch.root, key: path)
+            publish(.deleted(url), key: path)
             if isDirectory, has(Int32(IN_MOVED_FROM)) {
                 removeWatches(below: path)
             }
         } else if has(Int32(IN_MODIFY)) || has(Int32(IN_ATTRIB)) {
-            publish(.modified(url), to: watch.root, key: path)
+            publish(.modified(url), key: path)
         }
     }
 
-    private func publish(_ change: Change, to hotfolder: Hotfolder, key: String) {
+    private func publish(_ change: Change, key: String) {
         guard throttle.admits(change, key: key) else { return }
         sink.publish(change, to: hotfolder)
     }

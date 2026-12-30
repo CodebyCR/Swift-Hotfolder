@@ -2,7 +2,7 @@
 //  ReadDirectoryChangesBackend.swift
 //  Hotfolder
 //
-//  ReadDirectoryChangesW-based file system notifications for a set of Hotfolders (Windows).
+//  ReadDirectoryChangesW-based file system notifications for a Hotfolder (Windows).
 //
 
 #if os(Windows)
@@ -10,7 +10,7 @@ import Dispatch
 import Foundation
 import WinSDK
 
-/// One thread per Hotfolder, each waiting on `ReadDirectoryChangesW` with overlapped I/O.
+/// One thread that waits on `ReadDirectoryChangesW` with overlapped I/O.
 ///
 /// Windows watches a whole tree with one handle and reports every change as its own record
 /// (added, removed, modified, renamed from, renamed to), so no bookkeeping of directories is needed.
@@ -20,13 +20,13 @@ import WinSDK
     private static let notifyFilter: DWORD = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x40
     private static let errorNotifyEnumDir: DWORD = 1022 // ERROR_NOTIFY_ENUM_DIR: the buffer overflowed
 
-    /// Signalled by `invalidate()`; every watching thread waits on it next to its I/O.
+    /// Signalled by `invalidate()`; the watching thread waits on it next to its I/O.
     private let stopEvent: HANDLE
     private let running = DispatchGroup()
     private let invalidated = Locked(false)
 
     init(
-        hotfolders: Set<Hotfolder>,
+        hotfolder: Hotfolder,
         latency: Double,
         options: FileManager.DirectoryEnumerationOptions,
         sink: any ChangeSink
@@ -36,36 +36,27 @@ import WinSDK
         }
         unsafe self.stopEvent = stopEvent
 
-        let filter = PathFilter(options)
-        var directories: [(Hotfolder, DirectoryHandle)] = []
-        for hotfolder in hotfolders {
-            guard let directory = Self.openDirectory(hotfolder.path) else {
-                // `deinit` still runs (every property is set) and closes the stop event.
-                for (_, opened) in directories { unsafe _ = CloseHandle(opened.raw) }
-                throw HotfolderWatcherError.eventStreamCantBeStarted(
-                    "The Hotfolder \(hotfolder.path.path(percentEncoded: false)) can't be opened: \(GetLastError())"
-                )
-            }
-            directories.append((hotfolder, directory))
-        }
-
-        for (hotfolder, directory) in directories {
-            let watcher = unsafe DirectoryWatcher(
-                hotfolder: hotfolder,
-                directory: directory.raw,
-                stopEvent: stopEvent,
-                filter: filter,
-                throttle: ModificationThrottle(latency: latency),
-                sink: sink
+        guard let directory = Self.openDirectory(hotfolder.path) else {
+            // `deinit` still runs (every property is set) and closes the stop event.
+            throw HotfolderWatcherError.eventStreamCantBeStarted(
+                "The Hotfolder \(hotfolder.path.path(percentEncoded: false)) can't be opened: \(GetLastError())"
             )
-            running.enter()
-            let thread = Thread { [running] in
-                watcher.run()
-                running.leave()
-            }
-            thread.name = "Hotfolder.ReadDirectoryChanges"
-            thread.start()
         }
+        let watcher = unsafe DirectoryWatcher(
+            hotfolder: hotfolder,
+            directory: directory.raw,
+            stopEvent: stopEvent,
+            filter: PathFilter(options),
+            throttle: ModificationThrottle(latency: latency),
+            sink: sink
+        )
+        running.enter()
+        let thread = Thread { [running] in
+            watcher.run()
+            running.leave()
+        }
+        thread.name = "Hotfolder.ReadDirectoryChanges"
+        thread.start()
     }
 
     deinit {

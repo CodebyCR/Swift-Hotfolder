@@ -199,6 +199,61 @@ struct HotfolderWatcherTests {
         }
     }
 
+    // MARK: Several Hotfolders
+
+    @Test("Adding and removing a Hotfolder doesn't lose changes in the others")
+    func otherHotfoldersKeepTheirChanges() async throws {
+        try await withWatchedFolder(watchInterval: 0.3) { folder, recorder in
+            let watcher = HotfolderWatcher.shared
+            let other = Hotfolder(at: Self.makeTemporaryFolder())
+            defer { Self.cleanUp([other]) }
+
+            var files: [URL] = []
+            for index in 0..<60 {
+                let file = folder.appending(component: "\(index).txt")
+                try Data("x".utf8).write(to: file)
+                files.append(file)
+                if index % 20 == 5 { _ = try await watcher.add(other).get() }
+                if index % 20 == 15 { await watcher.remove(other) }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(1_000))
+            let missing = files.filter { !recorder.changes(of: $0).contains(.created($0)) }
+            #expect(missing.isEmpty, "\(missing.count) of \(files.count) are missing")
+        }
+    }
+
+    #if !os(Windows)
+    @Test("Changes in a nested Hotfolder belong to it as long as it is watched")
+    func nestedHotfolder() async throws {
+        try await withWatchedFolder(prepare: { folder in
+            try FileManager.default.createDirectory(at: folder.appending(component: "Inner"), withIntermediateDirectories: false)
+        }) { folder, recorder in
+            let watcher = HotfolderWatcher.shared
+            let inner = Hotfolder(at: folder.appending(component: "Inner"))
+            let innerRecorder = ChangeRecorder(inner)
+            defer { innerRecorder.stop() }
+            func write(_ name: String) throws -> URL {
+                let file = inner.path.appending(component: name)
+                try Data("x".utf8).write(to: file)
+                return file
+            }
+
+            try await recorder.waitFor(.created(try write("before.txt")))
+            _ = try await watcher.add(inner).get()
+            try await Task.sleep(for: .milliseconds(300))
+
+            let nested = try write("nested.txt")
+            try await innerRecorder.waitFor(.created(nested))
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(recorder.changes(of: nested).isEmpty, "got \(recorder.all)")
+
+            await watcher.remove(inner)
+            try await recorder.waitFor(.created(try write("after.txt")))
+        }
+    }
+    #endif
+
     // MARK: Watcher state
 
     @Test("Refuses more Hotfolders than configured")

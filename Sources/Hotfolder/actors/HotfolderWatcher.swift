@@ -11,10 +11,10 @@ import Foundation
 public final actor HotfolderWatcher: GlobalActor {
     private let fileManager: FileManager
     private var hotfolders: Set<Hotfolder>
-    /// The platform's event source over all Hotfolders while running; rebuilt when Hotfolders are added or removed.
-    private var backend: (any WatchBackend)?
-    /// Receives the backend's changes: immediate, or debounced by `WatcherConfig.debounceInterval`.
-    private var sink: (any ChangeSink)?
+    /// The platform's event source of every Hotfolder while running, and the sink that receives its changes:
+    /// immediate, or debounced by `WatcherConfig.debounceInterval`.
+    private var sources: [Hotfolder: (backend: any WatchBackend, sink: any ChangeSink)] = [:]
+    private let nesting = Nesting()
     
     /// The WatcherConfiguration which will be used by the HotfolderWatcher.
     /// - Since: 1.0.0
@@ -76,10 +76,7 @@ public final actor HotfolderWatcher: GlobalActor {
             return false
         }
 
-        backend?.invalidate()
-        backend = nil
-        sink?.flush()
-        sink = nil
+        hotfolders.forEach(stopSource)
         isRunning = false
         Log.info("Background task stopped.")
         return true
@@ -105,7 +102,12 @@ public final actor HotfolderWatcher: GlobalActor {
             return true
         }
 
-        try restartEventStream()
+        do {
+            for hotfolder in hotfolders { try startSource(of: hotfolder) }
+        } catch {
+            hotfolders.forEach(stopSource)
+            throw error
+        }
         isRunning = true
 
         Log.info("Background task started.")
@@ -135,8 +137,9 @@ public final actor HotfolderWatcher: GlobalActor {
         let (inserted, _) = hotfolders.insert(hotfolder)
         if inserted, isRunning {
             do {
-                try restartEventStream()
+                try startSource(of: hotfolder)
             } catch {
+                hotfolders.remove(hotfolder)
                 return .failure(error)
             }
         }
@@ -155,31 +158,32 @@ public final actor HotfolderWatcher: GlobalActor {
         }
 
         if isRunning {
-            if hotfolders.isEmpty {
-                stop()
-            } else {
-                try? restartEventStream()
-            }
+            stopSource(of: hotfolder)
+            if hotfolders.isEmpty { stop() }
         }
         return true
     }
 
-    /// Replaces the event source so it covers exactly the current Hotfolders.
-    private func restartEventStream() throws {
-        backend?.invalidate()
-        backend = nil
-        sink?.flush()
-        sink = nil
-        guard !hotfolders.isEmpty else { return }
+    /// Starts watching one Hotfolder; the others are not interrupted.
+    private func startSource(of hotfolder: Hotfolder) throws {
         let sink: any ChangeSink = watcherConfig.debounceInterval > 0
             ? Debouncer(interval: watcherConfig.debounceInterval)
             : ImmediateSink()
-        backend = try WatchBackends.start(
-            hotfolders: hotfolders,
+        let backend = try WatchBackends.start(
+            hotfolder: hotfolder,
             latency: watcherConfig.watchInterval,
             options: watcherConfig.enumerationOptions,
-            sink: sink
+            sink: NestingSink(nesting: nesting, sink: sink)
         )
-        self.sink = sink
+        nesting.add(hotfolder)
+        sources[hotfolder] = (backend, sink)
+    }
+
+    /// Stops watching one Hotfolder and publishes what is still held back for it.
+    private func stopSource(of hotfolder: Hotfolder) {
+        guard let source = sources.removeValue(forKey: hotfolder) else { return }
+        source.backend.invalidate()
+        source.sink.flush()
+        nesting.remove(hotfolder)
     }
 }
