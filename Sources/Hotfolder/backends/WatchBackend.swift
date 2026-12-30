@@ -7,7 +7,9 @@
 
 import Foundation
 
-/// Delivers the changes of a set of Hotfolders, pushed by the operating system (no polling).
+/// Delivers the changes of one Hotfolder, pushed by the operating system (no polling).
+///
+/// Every Hotfolder has a backend of its own, so adding or removing one never interrupts the others.
 ///
 /// - macOS: FSEvents (`FSEventsBackend`)
 /// - Linux, Android: inotify (`InotifyBackend`)
@@ -18,25 +20,36 @@ protocol WatchBackend: AnyObject, Sendable {
 }
 
 enum WatchBackends {
-    /// Starts the backend of the current platform for the given Hotfolders.
+    /// Starts the backend of the current platform for the given Hotfolder.
     /// - Parameter latency: Events within this time are coalesced; repeated modifications of one item are
     ///   reported at most once per `latency`.
     static func start(
-        hotfolders: Set<Hotfolder>,
+        hotfolder: Hotfolder,
         latency: Double,
         options: FileManager.DirectoryEnumerationOptions,
         sink: any ChangeSink
     ) throws -> any WatchBackend {
         #if os(macOS)
-        try FSEventsBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
+        try FSEventsBackend(hotfolder: hotfolder, latency: latency, options: options, sink: sink)
         #elseif os(Linux) || os(Android)
-        try InotifyBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
+        try InotifyBackend(hotfolder: hotfolder, latency: latency, options: options, sink: sink)
         #elseif os(Windows)
-        try ReadDirectoryChangesBackend(hotfolders: hotfolders, latency: latency, options: options, sink: sink)
+        try ReadDirectoryChangesBackend(hotfolder: hotfolder, latency: latency, options: options, sink: sink)
         #else
         throw HotfolderWatcherError.eventStreamCantBeStarted("File system events are not supported on this platform.")
         #endif
     }
+
+    #if !os(Windows)
+    /// The path of a Hotfolder the way the backend reports the paths below it.
+    static func rootPath(of hotfolder: Hotfolder) -> String {
+        #if os(macOS)
+        FSEventsBackend.canonicalPath(hotfolder.path.path(percentEncoded: false))
+        #else
+        InotifyBackend.fileSystemPath(of: hotfolder.path)
+        #endif
+    }
+    #endif
 }
 
 /// Applies the `DirectoryEnumerationOptions` of the WatcherConfig to a path below a Hotfolder.

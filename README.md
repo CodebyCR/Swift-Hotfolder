@@ -82,8 +82,8 @@ Nothing is polled and no folder is enumerated on a timer: the operating system p
 
 | Platform | API | Notes |
 |---|---|---|
-| macOS | FSEvents | One stream for all Hotfolders. |
-| Linux, Android | inotify | One watch per directory; folders created later are added and scanned at once. The number of watches is limited by `/proc/sys/fs/inotify/max_user_watches`. |
+| macOS | FSEvents | One stream per Hotfolder. |
+| Linux, Android | inotify | One instance per Hotfolder, one watch per directory; folders created later are added and scanned at once. The system limits both (`max_user_instances` and `max_user_watches` in `/proc/sys/fs/inotify`). |
 | Windows | `ReadDirectoryChangesW` | One handle per Hotfolder, recursive by itself. Hidden means a leading dot or the hidden attribute. |
 
 - `watchInterval` in the `WatcherConfig` is the latency: events within that time are coalesced, and
@@ -151,7 +151,9 @@ Both can be combined.
 ### More on events
 
 - `skipsHiddenFiles` and `skipsSubdirectoryDescendants` in `enumerationOptions` filter the events.
-- Hotfolders can be added and removed while the watcher runs.
+- Hotfolders can be added and removed while the watcher runs, without interrupting the others.
+- On macOS and Linux, a change in a nested Hotfolder is reported by the innermost one only. On Windows, every
+  Hotfolder around it reports the change.
 - If the system's event queue overflows (very many changes at once), changes are lost and a warning is logged.
 
 ### Build settings

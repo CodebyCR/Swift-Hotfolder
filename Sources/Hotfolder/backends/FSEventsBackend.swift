@@ -2,26 +2,22 @@
 //  FSEventsBackend.swift
 //  Hotfolder
 //
-//  FSEvents-based file system notifications for a set of Hotfolders (macOS).
+//  FSEvents-based file system notifications for a Hotfolder (macOS).
 //
 
 #if os(macOS)
 import CoreServices
 import Foundation
 
-/// Wraps one `FSEventStream` covering all Hotfolders of the watcher.
+/// Wraps the `FSEventStream` of one Hotfolder.
 ///
 /// macOS delivers the events (no polling, no directory enumeration). Events within `latency` seconds
 /// are coalesced by the system; every event is mapped to changes and published on its Hotfolder.
 @safe final class FSEventsBackend: WatchBackend, @unchecked Sendable {
-    /// Hotfolder with its canonical path (FSEvents reports real paths, e.g. `/private/var/…`).
-    private struct Root {
-        let hotfolder: Hotfolder
-        let path: String
-    }
-
     private let queue = DispatchQueue(label: "Hotfolder.FSEvents")
-    private let roots: [Root]
+    private let hotfolder: Hotfolder
+    /// Canonical: FSEvents reports real paths, e.g. `/private/var/…`.
+    private let rootPath: String
     private let filter: PathFilter
     private let sink: any ChangeSink
     /// Only touched in `init` and `invalidate()`, never concurrently.
@@ -37,15 +33,13 @@ import Foundation
     private static let seenLimit = 50_000
 
     init(
-        hotfolders: Set<Hotfolder>,
+        hotfolder: Hotfolder,
         latency: Double,
         options: FileManager.DirectoryEnumerationOptions,
         sink: any ChangeSink
     ) throws {
-        // Longest path first, so nested Hotfolders win over their parents.
-        roots = hotfolders
-            .map { Root(hotfolder: $0, path: Self.canonicalPath($0.path.path(percentEncoded: false))) }
-            .sorted { $0.path.count > $1.path.count }
+        self.hotfolder = hotfolder
+        rootPath = Self.canonicalPath(hotfolder.path.path(percentEncoded: false))
         filter = PathFilter(options)
         self.sink = sink
 
@@ -63,7 +57,7 @@ import Foundation
             kCFAllocatorDefault,
             Self.callback,
             &context,
-            roots.map(\.path) as CFArray,
+            [rootPath] as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             latency,
             flags
@@ -109,12 +103,12 @@ import Foundation
     }
 
     private func handle(path: String, flags: FSEventStreamEventFlags) {
-        guard let root = roots.first(where: { path.hasPrefix($0.path + "/") }) else { return }
-        let relative = path.dropFirst(root.path.count + 1).split(separator: "/")
+        guard path.hasPrefix(rootPath + "/") else { return }
+        let relative = path.dropFirst(rootPath.count + 1).split(separator: "/")
         guard filter.accepts(relative) else { return }
 
         for change in changes(for: path, flags: flags) {
-            sink.publish(change, to: root.hotfolder)
+            sink.publish(change, to: hotfolder)
         }
     }
 
