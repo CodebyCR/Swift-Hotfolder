@@ -7,6 +7,9 @@
 
 public import Foundation
 
+/// The settings of the ``HotfolderWatcher``, in code or from a JSON file.
+///
+/// They apply to all Hotfolders. Pass them to ``HotfolderWatcher/setup(_:)`` before the watcher starts.
 public struct WatcherConfig: Codable, Sendable {
     let createNonExistingFolders: Bool
     let watchInterval: Double
@@ -37,14 +40,21 @@ public struct WatcherConfig: Codable, Sendable {
         self.debounceInterval = 0
     }
 
+    /// Creates missing folders, reports within a second, skips hidden files, watches up to five Hotfolders and
+    /// doesn't debounce.
     public static let `default` = WatcherConfig()
 
     /// A WatcherConfig with your own values.
+    /// - Parameters:
+    ///   - createNonExistingFolders: Create the folder of a Hotfolder if it is missing when it is added.
+    ///   - watchInterval: Seconds within which repeated changes of an item are reported at most once.
+    ///   - maxHotfolderCount: How many Hotfolders can be added.
+    ///   - enumerationOptions: `.skipsHiddenFiles` and `.skipsSubdirectoryDescendants` filter the changes.
+    ///   - debounceInterval: Seconds every change of an item is held back to merge it with
+    ///     what follows; 0 (default) reports every change at once. With e.g. `2`, a file that is
+    ///     created and deleted within two seconds is not reported. Negative values count as 0. (Since 2.1.0)
     /// - Throws: `WatcherConfigError.watcherIntervalTooShort` for a `watchInterval` below 0.1 seconds,
     ///   `WatcherConfigError.maxHotfolderCountTooSmall` for a `maxHotfolderCount` of 0.
-    /// - Parameter debounceInterval: Seconds every change of an item is held back to merge it with
-    ///   what follows; 0 (default) reports every change at once. With e.g. `2`, a file that is
-    ///   created and deleted within two seconds is not reported. Negative values count as 0. (Since 2.1.0)
     ///  - Since: 1.0.0; not optional since 2.1.0 (it only ever failed by throwing).
     public init(
         createNonExistingFolders: Bool = true,
@@ -92,7 +102,10 @@ public struct WatcherConfig: Codable, Sendable {
         )
     }
 
-    /// Try to read the given path to a config json file or return the 'default' WatcherConfig.
+    /// Reads the settings from a JSON file, or returns ``default`` if the path is empty.
+    ///
+    /// <doc:CommonUseCases> shows the keys of the file.
+    /// - Returns: The settings, or a ``WatcherConfigError`` if the file is missing or not valid.
     ///  - Since: 1.0.0
     public static func load(from configJsonPath: String = "") -> Result<WatcherConfig, WatcherConfigError> {
         guard !configJsonPath.isEmpty else {

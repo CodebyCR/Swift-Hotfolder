@@ -8,10 +8,11 @@ public import Foundation
 ///
 /// Copies share their change streams; two Hotfolders are equal when their paths are.
 public struct Hotfolder: Sendable {
-    // Properties
+    /// The folder that is watched.
     @available(macOS, introduced: 14)
     public let path: URL
 
+    /// The name of the folder, without the path to it.
     @available(macOS, introduced: 14)
     public var name: String? {
         return path.lastPathComponent
@@ -21,20 +22,27 @@ public struct Hotfolder: Sendable {
 
     #if canImport(Combine)
     @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
+    /// Sends the URL of every created item.
     public let createSubject = PassthroughSubject<URL, Never>()
 
     @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
+    /// Sends the URL of every modified item.
     public let modifySubject = PassthroughSubject<URL, Never>()
 
     @available(macOS, deprecated: 26, introduced: 14, message: "Use `changes`, available on every platform.")
+    /// Sends the URL of every deleted item.
     public let deleteSubject = PassthroughSubject<URL, Never>()
     #endif
 
+    /// Creates a Hotfolder for a folder. It is watched as soon as it is added to the ``HotfolderWatcher``.
+    /// - Parameter path: A file URL.
     @available(macOS, introduced: 14)
     public init(at path: URL) {
         self.path = path
     }
 
+    /// Creates a Hotfolder for a file system path; a leading `~` stands for the home folder.
+    /// - Returns: nil if the path is empty.
     @available(macOS, introduced: 14)
     public init?(atPath path: String) {
         // A file system path, not a URL string: `URL(string:)` fails on spaces and drops the file scheme.
@@ -86,7 +94,7 @@ public struct Hotfolder: Sendable {
     }
 
     /// Like ``changes(settlingFor:atMost:where:)`` for several Hotfolders together: a move from one to
-    /// another is one batch.
+    /// another is one batch. The order of the changes is kept within each Hotfolder, not between them.
     /// - Since: 2.2.0
     @available(macOS, introduced: 14)
     public static func changes(

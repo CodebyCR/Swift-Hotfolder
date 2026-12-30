@@ -9,8 +9,11 @@ public import Foundation
 
 /// One change in a Hotfolder.
 public enum Change: Sendable, Hashable {
+    /// The item is new, or was moved here.
     case created(URL)
+    /// The content or the attributes of the item changed.
     case modified(URL)
+    /// The item is gone, or was moved away.
     case deleted(URL)
 
     /// The affected file or folder.
