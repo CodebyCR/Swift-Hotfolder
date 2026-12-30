@@ -57,6 +57,66 @@ public struct Hotfolder: Sendable {
         broadcaster.makeStream()
     }
 
+    /// The changes of the whole Hotfolder in batches: each one arrives once nothing has changed for `quiet`.
+    ///
+    /// For work that is due once after many changes, such as reloading a list or scanning the folder:
+    ///
+    /// ```swift
+    /// for await batch in hotfolder.changes(settlingFor: .seconds(1)) {
+    ///     reload(batch.map(\.url))
+    /// }
+    /// ```
+    ///
+    /// A batch keeps every change, in order. To merge the changes of one item, set a `debounceInterval` in the
+    /// `WatcherConfig`; both can be combined. Each sequence has its own times, so one Hotfolder can be read at
+    /// once and another one in batches.
+    /// - Parameters:
+    ///   - quiet: How long nothing may change before a batch is delivered.
+    ///   - limit: The longest a change is held back while others keep coming. Defaults to ten times `quiet`.
+    ///   - isIncluded: Changes for which this returns false are dropped and don't prolong the wait.
+    ///     Called on a background queue.
+    /// - Since: 2.2.0
+    @available(macOS, introduced: 14)
+    public func changes(
+        settlingFor quiet: Duration,
+        atMost limit: Duration? = nil,
+        where isIncluded: @escaping @Sendable (Change) -> Bool = { _ in true }
+    ) -> AsyncStream<[Change]> {
+        Self.changes(in: [self], settlingFor: quiet, atMost: limit, where: isIncluded)
+    }
+
+    /// Like ``changes(settlingFor:atMost:where:)`` for several Hotfolders together: a move from one to
+    /// another is one batch.
+    /// - Since: 2.2.0
+    @available(macOS, introduced: 14)
+    public static func changes(
+        in hotfolders: [Hotfolder],
+        settlingFor quiet: Duration,
+        atMost limit: Duration? = nil,
+        where isIncluded: @escaping @Sendable (Change) -> Bool = { _ in true }
+    ) -> AsyncStream<[Change]> {
+        let (stream, continuation) = AsyncStream.makeStream(of: [Change].self, bufferingPolicy: .unbounded)
+        let batcher = ChangeBatcher(
+            quiet: quiet, limit: limit ?? quiet * 10, isIncluded: isIncluded, continuation: continuation
+        )
+        let subscriptions = hotfolders.map { hotfolder in
+            WeakSubscription(hotfolder.broadcaster, id: hotfolder.broadcaster.subscribe { batcher.add($0) })
+        }
+        continuation.onTermination = { _ in subscriptions.forEach { $0.cancel() } }
+        return stream
+    }
+
+    /// Doesn't keep the Hotfolder alive, like `changes`.
+    private struct WeakSubscription: Sendable {
+        private let unsubscribe: @Sendable () -> Void
+
+        init(_ broadcaster: ChangeBroadcaster, id: Int) {
+            unsubscribe = { [weak broadcaster] in broadcaster?.unsubscribe(id) }
+        }
+
+        func cancel() { unsubscribe() }
+    }
+
     /// Publishes a change to `changes` (and on Apple platforms to the matching Combine subject).
     /// - Parameter change: The kind of change and the affected URL.
     @available(macOS, introduced: 14)

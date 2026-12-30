@@ -8,7 +8,7 @@
 final class ChangeBroadcaster: Sendable {
     private struct State {
         var nextID = 0
-        var continuations: [Int: AsyncStream<Change>.Continuation] = [:]
+        var receivers: [Int: @Sendable (Change) -> Void] = [:]
     }
 
     private let state = Locked(State())
@@ -16,21 +16,28 @@ final class ChangeBroadcaster: Sendable {
     /// A new sequence that receives every change published from now on, without dropping any.
     func makeStream() -> AsyncStream<Change> {
         let (stream, continuation) = AsyncStream.makeStream(of: Change.self, bufferingPolicy: .unbounded)
-        let id = state.withLock { state in
-            defer { state.nextID += 1 }
-            state.continuations[state.nextID] = continuation
-            return state.nextID
-        }
-        continuation.onTermination = { [weak self] _ in
-            self?.state.withLock { _ = $0.continuations.removeValue(forKey: id) }
-        }
+        let id = subscribe { continuation.yield($0) }
+        continuation.onTermination = { [weak self] _ in self?.unsubscribe(id) }
         return stream
     }
 
+    /// Calls `receiver` with every change published from now on.
+    func subscribe(_ receiver: @escaping @Sendable (Change) -> Void) -> Int {
+        state.withLock { state in
+            defer { state.nextID += 1 }
+            state.receivers[state.nextID] = receiver
+            return state.nextID
+        }
+    }
+
+    func unsubscribe(_ id: Int) {
+        state.withLock { _ = $0.receivers.removeValue(forKey: id) }
+    }
+
     func publish(_ change: Change) {
-        let continuations = state.withLock { Array($0.continuations.values) }
-        for continuation in continuations {
-            continuation.yield(change)
+        let receivers = state.withLock { Array($0.receivers.values) }
+        for receive in receivers {
+            receive(change)
         }
     }
 }

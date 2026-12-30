@@ -90,6 +90,7 @@ Nothing is polled and no folder is enumerated on a timer: the operating system p
   repeated modifications of one item are reported at most once per interval.
 - **Phantom changes** are reported: an item that is created and deleted within one interval arrives as
   `created` followed by `deleted`.
+- An item that is deleted and created again within one interval arrives as `deleted` followed by `created`.
 - A rename arrives as `deleted` for the old path and `created` (or `modified`) for the new one.
 
 ### Debouncing short-lived files
@@ -114,6 +115,41 @@ Every change of an item is then held back for that many seconds and merged with 
 The window starts with an item's first change and is not extended, so a file that is written
 continuously is still reported once per interval. In a JSON config the key is `"debounce_interval"`
 (optional, default `0` = off: every change, including phantom changes, is reported at once).
+
+Debouncing works per item: twenty new files are still twenty changes.
+
+### Waiting until a folder settles
+
+When many changes call for one reaction, such as reloading a list, read the changes in batches:
+
+```Swift
+for await batch in hotfolder.changes(settlingFor: .seconds(1)) {
+    reload(batch.map(\.url))   // once for twenty new files
+}
+```
+
+A batch is delivered when nothing in the folder has changed for that long. If the folder never comes to
+rest, `atMost` limits the wait (default: ten times as long). A filter decides what counts; other changes
+don't prolong the wait:
+
+```Swift
+hotfolder.changes(settlingFor: .seconds(1), atMost: .seconds(5)) { $0.url.pathExtension == "pdf" }
+```
+
+`Hotfolder.changes(in: [inbox, archive], settlingFor: .seconds(1))` does the same for several folders
+together, so a move from one to the other is one batch.
+
+| | `debounceInterval` | `changes(settlingFor:)` |
+|---|---|---|
+| Works on | each file or folder by itself | the whole Hotfolder, or several |
+| Reports | the net effect per item | all changes as one list, in order |
+| Set | once for the watcher | per sequence |
+| Good for | temporary files, atomic saves | reacting once to many changes |
+
+Both can be combined.
+
+### More on events
+
 - `skipsHiddenFiles` and `skipsSubdirectoryDescendants` in `enumerationOptions` filter the events.
 - Hotfolders can be added and removed while the watcher runs.
 - If the system's event queue overflows (very many changes at once), changes are lost and a warning is logged.

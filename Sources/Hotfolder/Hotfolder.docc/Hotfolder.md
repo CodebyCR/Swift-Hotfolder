@@ -19,6 +19,8 @@ for await change in hotfolder.changes {
 }
 ```
 
+To react once to many changes, read them in batches with ``Hotfolder/changes(settlingFor:atMost:where:)``.
+
 ## Topics
 
 ### Watching

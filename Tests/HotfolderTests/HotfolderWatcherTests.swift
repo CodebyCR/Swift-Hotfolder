@@ -160,6 +160,45 @@ struct HotfolderWatcherTests {
         }
     }
 
+    // MARK: Batches
+
+    @Test("Many new items arrive as one batch")
+    func batchOfNewItems() async throws {
+        try await withWatchedFolder { folder, recorder in
+            let batches = Locked<[[Change]]>([])
+            let stream = recorder.hotfolder.changes(settlingFor: .milliseconds(600)) { change in
+                if case .created = change { true } else { false }
+            }
+            let task = Task { for await batch in stream { batches.withLock { $0.append(batch) } } }
+            defer { task.cancel() }
+
+            for index in 0..<20 {
+                try Data("x".utf8).write(to: folder.appending(component: "\(index).txt"))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(1_800))
+            #expect(batches.withLock { $0.map(\.count) } == [20], "got \(batches.withLock { $0 })")
+        }
+    }
+
+    @Test("Replacing an item is reported the same way every time")
+    func replaceTwice() async throws {
+        try await withWatchedFolder(watchInterval: 0.3) { folder, recorder in
+            let item = folder.appending(component: "Project")
+            try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
+            try await recorder.waitFor(.created(item))
+            for round in 1...2 {
+                try await Task.sleep(for: .milliseconds(600))
+                try FileManager.default.removeItem(at: item)
+                try FileManager.default.createDirectory(at: item, withIntermediateDirectories: false)
+                try await Task.sleep(for: .milliseconds(900))
+                let changes = recorder.changes(of: item)
+                #expect(changes.filter { $0 == .deleted(item) }.count == round, "got \(changes)")
+                #expect(changes.filter { $0 == .created(item) }.count == round + 1, "got \(changes)")
+            }
+        }
+    }
+
     // MARK: Watcher state
 
     @Test("Refuses more Hotfolders than configured")

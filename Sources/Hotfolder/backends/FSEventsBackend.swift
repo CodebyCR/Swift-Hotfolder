@@ -28,7 +28,8 @@ import Foundation
     private var streamRef: FSEventStreamRef?
     /// Paths reported as existing so far. FSEvents flags are cumulative (a later write to a new file
     /// still carries `ItemCreated`), so this decides between created and modified. Only touched on `queue`.
-    private var seen: Set<String> = []
+    /// The value is the file number: it tells a replaced item from a changed one.
+    private var seen: [String: Int] = [:]
     /// Paths reported as deleted and not seen again since. A later event for such a path still carries
     /// the old flags; without this, a phantom change would be reported twice. Only touched on `queue`.
     private var gone: Set<String> = []
@@ -119,11 +120,14 @@ import Foundation
 
     private func changes(for path: String, flags: FSEventStreamEventFlags) -> [Change] {
         let url = URL(fileURLWithPath: path)
-        let wasSeen = seen.contains(path)
+        let known = seen[path]
+        let wasSeen = known != nil
+        let number = Self.fileNumber(path)
         let exists = FileManager.default.fileExists(atPath: path)
         if !exists, !wasSeen, gone.contains(path) { return [] }
         let decision = Self.changes(
-            for: url, flags: flags, exists: exists, seen: wasSeen, reportedGone: gone.contains(path)
+            for: url, flags: flags, exists: exists, seen: wasSeen, reportedGone: gone.contains(path),
+            isOtherItem: wasSeen && known != number
         ) {
             let created = (try? FileManager.default.attributesOfItem(atPath: path)[.creationDate]) as? Date
             return created.map { $0 < self.startDate } ?? false
@@ -131,12 +135,12 @@ import Foundation
 
         switch decision.last {
         case .deleted:
-            seen.remove(path)
+            seen[path] = nil
             if gone.count >= Self.seenLimit { gone.removeAll(keepingCapacity: true) }
             gone.insert(path)
         case .created, .modified:
             if seen.count >= Self.seenLimit { seen.removeAll(keepingCapacity: true) }
-            seen.insert(path)
+            seen[path] = number
             gone.remove(path)
         case nil: break
         }
@@ -148,6 +152,7 @@ import Foundation
     ///   - exists: Whether the item is there now.
     ///   - seen: Whether this stream already reported the item as existing.
     ///   - reportedGone: Whether this stream already reported the item as deleted (its removed flag is old).
+    ///   - isOtherItem: Whether there is another item at the path than the one that was seen.
     ///   - preexisting: Whether the item was created before the stream started (only asked when needed).
     static func changes(
         for url: URL,
@@ -155,6 +160,7 @@ import Foundation
         exists: Bool,
         seen: Bool,
         reportedGone: Bool = false,
+        isOtherItem: Bool = false,
         preexisting: () -> Bool
     ) -> [Change] {
         func has(_ flag: Int) -> Bool { flags & FSEventStreamEventFlags(flag) != 0 }
@@ -176,6 +182,9 @@ import Foundation
             return removed || renamed ? [.deleted(url)] : []
         }
         if seen {
+            // Deleted and created anew within one latency window. Without the removal it is a file moved onto
+            // the old one, the way applications save: a modification.
+            if isOtherItem, removed { return [.deleted(url), .created(url)] }
             return modified || created || renamed || removed ? [.modified(url)] : []
         }
         // First sighting: new, unless it is an older item that was changed or moved in place.
@@ -186,6 +195,11 @@ import Foundation
             return preexisting() ? [.modified(url)] : [.created(url)]
         }
         return modified ? [.modified(url)] : []
+    }
+
+    /// Identifies the item at `path` as long as it exists; 0 if there is none.
+    private static func fileNumber(_ path: String) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: path)[.systemFileNumber]) as? Int ?? 0
     }
 
     /// Resolves symlinks like `/tmp` → `/private/tmp`, the way FSEvents reports paths.
