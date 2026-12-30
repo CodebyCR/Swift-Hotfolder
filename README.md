@@ -55,6 +55,9 @@ or **Product → Build Documentation** in Xcode. Start with
 
 The figures are drawn by `scripts/make_docc_figures.py`.
 
+Coding agents: the skill [`adopting-hotfolder`](.claude/skills/adopting-hotfolder/SKILL.md) covers adding the package to an app
+and the usual mistakes. A change to the public API or the behaviour updates it, too.
+
 ### Example Usage
 
 ```Swift
