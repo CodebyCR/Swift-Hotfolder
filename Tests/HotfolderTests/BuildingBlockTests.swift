@@ -169,6 +169,15 @@ struct FSEventsMappingTests {
         // The removal was reported already: the flag is history, the item is just new.
         #expect(FSEventsBackend.changes(for: url, flags: replaced, exists: true, seen: false, reportedGone: true, preexisting: { false })
             == [.created(url)])
+        // The same for an item that was reported before, if it is another one now.
+        #expect(FSEventsBackend.changes(for: url, flags: replaced, exists: true, seen: true, isOtherItem: true, preexisting: { false })
+            == [.deleted(url), .created(url)])
+        #expect(FSEventsBackend.changes(for: url, flags: replaced, exists: true, seen: true, preexisting: { false })
+            == [.modified(url)])
+        // An atomic save moves a new file onto the old one.
+        let saved = flags(kFSEventStreamEventFlagItemRenamed, kFSEventStreamEventFlagItemCreated)
+        #expect(FSEventsBackend.changes(for: url, flags: saved, exists: true, seen: true, isOtherItem: true, preexisting: { false })
+            == [.modified(url)])
         // With debouncing this becomes one modification.
         #expect(Debouncer.merge(.deleted(url), .created(url)) == .modified(url))
     }
