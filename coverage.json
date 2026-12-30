@@ -1,0 +1,334 @@
+{
+  "files" : [
+    {
+      "functions" : {
+        "covered" : 12,
+        "total" : 14
+      },
+      "lines" : {
+        "covered" : 96,
+        "total" : 110
+      },
+      "path" : "Sources/Hotfolder/actors/HotfolderWatcher.swift",
+      "regions" : {
+        "covered" : 48,
+        "total" : 57
+      },
+      "uncoveredLines" : [
+        42,
+        43,
+        44,
+        102,
+        103,
+        107,
+        108,
+        114,
+        115,
+        141,
+        150,
+        151,
+        164,
+        165
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 0,
+        "total" : 1
+      },
+      "lines" : {
+        "covered" : 0,
+        "total" : 10
+      },
+      "path" : "Sources/Hotfolder/actors/errors/HotfolderWatcherError.swift",
+      "regions" : {
+        "covered" : 0,
+        "total" : 3
+      },
+      "uncoveredLines" : [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 24,
+        "total" : 28
+      },
+      "lines" : {
+        "covered" : 137,
+        "total" : 142
+      },
+      "path" : "Sources/Hotfolder/backends/FSEventsBackend.swift",
+      "regions" : {
+        "covered" : 72,
+        "total" : 90
+      },
+      "uncoveredLines" : [
+        65,
+        70,
+        71,
+        72,
+        191
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 9,
+        "total" : 9
+      },
+      "lines" : {
+        "covered" : 38,
+        "total" : 38
+      },
+      "path" : "Sources/Hotfolder/backends/WatchBackend.swift",
+      "regions" : {
+        "covered" : 25,
+        "total" : 26
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 1,
+        "total" : 1
+      },
+      "lines" : {
+        "covered" : 6,
+        "total" : 6
+      },
+      "path" : "Sources/Hotfolder/enumerations/Change.swift",
+      "regions" : {
+        "covered" : 4,
+        "total" : 4
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 1,
+        "total" : 2
+      },
+      "lines" : {
+        "covered" : 4,
+        "total" : 8
+      },
+      "path" : "Sources/Hotfolder/extension/DirectoryEnumerationOptions.swift",
+      "regions" : {
+        "covered" : 2,
+        "total" : 5
+      },
+      "uncoveredLines" : [
+        17,
+        18,
+        19,
+        20
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 13,
+        "total" : 13
+      },
+      "lines" : {
+        "covered" : 35,
+        "total" : 35
+      },
+      "path" : "Sources/Hotfolder/internal/ChangeBatcher.swift",
+      "regions" : {
+        "covered" : 19,
+        "total" : 19
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 12,
+        "total" : 12
+      },
+      "lines" : {
+        "covered" : 25,
+        "total" : 25
+      },
+      "path" : "Sources/Hotfolder/internal/ChangeBroadcaster.swift",
+      "regions" : {
+        "covered" : 14,
+        "total" : 14
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 16,
+        "total" : 16
+      },
+      "lines" : {
+        "covered" : 62,
+        "total" : 62
+      },
+      "path" : "Sources/Hotfolder/internal/ChangeSink.swift",
+      "regions" : {
+        "covered" : 32,
+        "total" : 33
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 3,
+        "total" : 3
+      },
+      "lines" : {
+        "covered" : 9,
+        "total" : 9
+      },
+      "path" : "Sources/Hotfolder/internal/Locked.swift",
+      "regions" : {
+        "covered" : 3,
+        "total" : 3
+      },
+      "uncoveredLines" : [
+
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 5,
+        "total" : 7
+      },
+      "lines" : {
+        "covered" : 7,
+        "total" : 10
+      },
+      "path" : "Sources/Hotfolder/internal/Log.swift",
+      "regions" : {
+        "covered" : 5,
+        "total" : 7
+      },
+      "uncoveredLines" : [
+        37,
+        39,
+        43
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 10,
+        "total" : 11
+      },
+      "lines" : {
+        "covered" : 20,
+        "total" : 21
+      },
+      "path" : "Sources/Hotfolder/internal/Nesting.swift",
+      "regions" : {
+        "covered" : 16,
+        "total" : 18
+      },
+      "uncoveredLines" : [
+        52
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 24,
+        "total" : 25
+      },
+      "lines" : {
+        "covered" : 55,
+        "total" : 58
+      },
+      "path" : "Sources/Hotfolder/structs/Hotfolder.swift",
+      "regions" : {
+        "covered" : 36,
+        "total" : 40
+      },
+      "uncoveredLines" : [
+        17,
+        18,
+        19
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 7,
+        "total" : 7
+      },
+      "lines" : {
+        "covered" : 55,
+        "total" : 57
+      },
+      "path" : "Sources/Hotfolder/structs/WatcherConfig.swift",
+      "regions" : {
+        "covered" : 25,
+        "total" : 26
+      },
+      "uncoveredLines" : [
+        123,
+        124
+      ]
+    },
+    {
+      "functions" : {
+        "covered" : 0,
+        "total" : 1
+      },
+      "lines" : {
+        "covered" : 0,
+        "total" : 9
+      },
+      "path" : "Sources/Hotfolder/structs/errors/WatcherConfigError.swift",
+      "regions" : {
+        "covered" : 0,
+        "total" : 3
+      },
+      "uncoveredLines" : [
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30
+      ]
+    }
+  ],
+  "formatVersion" : 1,
+  "functions" : {
+    "covered" : 137,
+    "total" : 150
+  },
+  "lines" : {
+    "covered" : 549,
+    "total" : 600
+  },
+  "name" : "Swift-Hotfolder",
+  "regions" : {
+    "covered" : 301,
+    "total" : 348
+  },
+  "unmeasuredFiles" : [
+    "Sources/Hotfolder/backends/InotifyBackend.swift",
+    "Sources/Hotfolder/backends/ReadDirectoryChangesBackend.swift"
+  ]
+}
