@@ -43,7 +43,8 @@ Requires Swift 6.2 or later. Runs on macOS 14+, Linux and Windows.
 
 ### Documentation
 
-API reference and articles (DocC): **Product → Build Documentation** in Xcode. Start with
+API reference and articles: [documentation on the Swift Package Index](https://swiftpackageindex.com/CodebyCR/Swift-Hotfolder/documentation),
+or **Product → Build Documentation** in Xcode. Start with
 [Common use cases](Sources/Hotfolder/Hotfolder.docc/CommonUseCases.md) and
 [How changes are reported](Sources/Hotfolder/Hotfolder.docc/HowChangesAreReported.md).
 
