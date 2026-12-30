@@ -22,7 +22,7 @@
 ### Installation
 
 ```Swift
-.package(url: "https://github.com/CodebyCR/Swift-Hotfolder.git", from: "2.1.0")
+.package(url: "https://github.com/CodebyCR/Swift-Hotfolder.git", from: "2.2.0")
 ```
 
 and in your target:
