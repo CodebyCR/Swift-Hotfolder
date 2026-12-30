@@ -180,3 +180,15 @@ The package compiles in the Swift 6 language mode with complete concurrency chec
 the upcoming features `ExistentialAny`, `InternalImportsByDefault`, `MemberImportVisibility`,
 `NonisolatedNonsendingByDefault` and `InferIsolatedConformances`, and treats all warnings as errors.
 None of these are `unsafeFlags`, so the package can be used as a dependency.
+
+### Releasing
+
+The version is the git tag. When `main` is green, run the workflow **Release** (Actions → Release → Run workflow) and
+choose `patch`, `minor` or `major`:
+
+```sh
+gh workflow run release.yml -f bump=minor -f title="Changes arrive in batches"
+```
+
+It checks that every check of the commit passed, sets the tag and publishes the release with the list of merged pull
+requests. `-f dry_run=true` only shows the next version.
