@@ -7,6 +7,7 @@
     <img height="28" height="28" src="https://img.shields.io/badge/Swift-FA7343?style=for-the-badge&logo=swift&logoColor=white" alt="Logo" />
     <img height="28" height="28" src="https://img.shields.io/github/license/CodebyCR/Swift-Hotfolder" alt="Logo" />
     <img height="28" height="28" src="https://img.shields.io/github/actions/workflow/status/CodebyCR/Swift-Hotfolder/swift.yml" alt="Logo" />
+    <img height="28" src="https://raw.githubusercontent.com/CodebyCR/Swift-Hotfolder/badges/coverage.svg" alt="Coverage" />
     <img height="28" height="28" src="https://img.shields.io/github/stars/CodebyCR/Swift-Hotfolder.svg" alt="Logo" />
     <h6>
       <em>Monitor your directories asyncronusly.</em>
