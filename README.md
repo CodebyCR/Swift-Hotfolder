@@ -41,6 +41,19 @@ and in your target:
 
 Requires Swift 6.2 or later. Runs on macOS 14+, Linux and Windows.
 
+### Documentation
+
+API reference and articles (DocC): **Product → Build Documentation** in Xcode. Start with
+[Common use cases](Sources/Hotfolder/Hotfolder.docc/CommonUseCases.md) and
+[How changes are reported](Sources/Hotfolder/Hotfolder.docc/HowChangesAreReported.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="Sources/Hotfolder/Hotfolder.docc/Resources/architecture~dark.svg">
+  <img src="Sources/Hotfolder/Hotfolder.docc/Resources/architecture.svg" alt="How a change gets from the operating system to your app: one event source and one optional debouncer per Hotfolder, read one by one or in batches">
+</picture>
+
+The figures are drawn by `scripts/make_docc_figures.py`.
+
 ### Example Usage
 
 ```Swift

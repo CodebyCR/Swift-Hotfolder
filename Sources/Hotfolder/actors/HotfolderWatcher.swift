@@ -7,6 +7,10 @@
 
 import Foundation
 
+/// Watches all Hotfolders of the app and delivers their changes.
+///
+/// There is one, ``shared``. Set it up, add Hotfolders and start it; Hotfolders can be added and removed while
+/// it runs.
 @globalActor
 public final actor HotfolderWatcher: GlobalActor {
     private let fileManager: FileManager
@@ -20,7 +24,7 @@ public final actor HotfolderWatcher: GlobalActor {
     /// - Since: 1.0.0
     private(set) var watcherConfig: WatcherConfig
 
-    /// Tells you if the HotfolderWatcher currently watching for changes.
+    /// Whether the watcher is running.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     public private(set) var isRunning: Bool {
@@ -32,13 +36,14 @@ public final actor HotfolderWatcher: GlobalActor {
     @available(macOS, introduced: 14)
     private(set) var runTime: Date?
 
-    /// The count of the currently added Hotfolders.
+    /// How many Hotfolders have been added.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     public var count: Int {
         hotfolders.count
     }
 
+    /// The watcher of the app.
     @available(macOS, introduced: 14)
     public static let shared = HotfolderWatcher()
 
@@ -49,9 +54,9 @@ public final actor HotfolderWatcher: GlobalActor {
         hotfolders = []
     }
     
-    /// Set up the HotfolderWatcher with your own WatcherConfg
-    /// - Parameter watcherConfig: The new WatcherConfg where will be used to config the HotfolderWatcher.
-    /// - Throws: a `hotfolderWatcherCurrentlyRun`Error if the HotfolderWatcher are currently observes the Hotfolders.
+    /// Sets the watcher up. Without a call it uses ``WatcherConfig/default``.
+    /// - Parameter watcherConfig: The settings for all Hotfolders.
+    /// - Throws: An error if the watcher is running.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     public func setup(_ watcherConfig: WatcherConfig) throws {
@@ -65,8 +70,8 @@ public final actor HotfolderWatcher: GlobalActor {
     }
 
     
-    ///  Stops the  HotfolderWatcher to watch the Hotfolders
-    /// - Returns: false if the HotfolderWatcher already don#t monitore the Hotfolders or true if it stopps.
+    /// Stops watching. The Hotfolders stay added, and debounced changes that are still held back are delivered.
+    /// - Returns: false if the watcher was not running.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     @discardableResult
@@ -82,12 +87,13 @@ public final actor HotfolderWatcher: GlobalActor {
         return true
     }
 
-    /// Starts the observing processes
-    /// - Changes are pushed by the operating system: FSEvents on macOS, inotify on Linux and
-    ///   `ReadDirectoryChangesW` on Windows. The `watchInterval` of your WatcherConfig is the latency:
-    ///   events within that time are coalesced (default 1 second).
-    /// - Returns: you true if the watcher are running, else false
-    /// - Throws: an error if something unexpected happends if Watcher watchs the Hotfolder(s).
+    /// Starts watching all added Hotfolders.
+    ///
+    /// The operating system pushes the changes: FSEvents on macOS, inotify on Linux and `ReadDirectoryChangesW`
+    /// on Windows. The `watchInterval` of the ``WatcherConfig`` is the latency: events within that time are
+    /// coalesced (default 1 second).
+    /// - Returns: true if the watcher is running, false if there is no Hotfolder to watch.
+    /// - Throws: An error if the system refuses to watch one of the Hotfolders. None is watched then.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     @discardableResult
@@ -114,9 +120,11 @@ public final actor HotfolderWatcher: GlobalActor {
         return isRunning
     }
 
-    /// Append a Hotfolder to the monitored Hotfolders
-    /// - If the `create_non_existing_folders` in your WatcherConfig is **true** (default) the Hotfolder will be created if it not exists.
-    /// - Returns: you a **Result** of the success or an error if the Hotfolder can't be created.
+    /// Adds a Hotfolder. If the watcher is running, it is watched right away, without interrupting the others.
+    ///
+    /// A missing folder is created, unless `createNonExistingFolders` in the ``WatcherConfig`` is false.
+    /// - Returns: true if it was added, false if it was there already, or an error if there are too many
+    ///   Hotfolders or the folder can't be created or watched.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     @discardableResult
@@ -146,8 +154,8 @@ public final actor HotfolderWatcher: GlobalActor {
         return .success(inserted)
     }
 
-    /// Removed the given Hotfolder from the HotfolderWatcher
-    /// - Returns: **true** if the Hotfolder are removed successfuly else **false**.
+    /// Removes a Hotfolder without interrupting the others. The watcher stops with the last one.
+    /// - Returns: false if the Hotfolder was not added.
     /// - Since: 1.0.0
     @available(macOS, introduced: 14)
     @discardableResult
