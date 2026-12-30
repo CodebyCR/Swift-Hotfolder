@@ -1,0 +1,88 @@
+name: Release
+
+# Publishes the current state of main as a new version: Actions → Release → Run workflow, or
+#   gh workflow run release.yml -f bump=minor
+# The version is the git tag; nothing in the package has to be changed for it.
+# major: breaking change, minor: new API, patch: fixes and documentation.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      title:
+        description: 'Title after the version, e.g. "Changes arrive in batches" (optional)'
+        type: string
+      notes:
+        description: Text above the generated list of pull requests (optional, Markdown)
+        type: string
+      dry_run:
+        description: Only show the next version, publish nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # As variables, not in the scripts: the inputs are free text.
+      BUMP: ${{ inputs.bump }}
+      TITLE: ${{ inputs.title }}
+      NOTES: ${{ inputs.notes }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main, not from $GITHUB_REF_NAME"
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: There is something new
+        run: |
+          tag=$(git tag --points-at HEAD | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          if [ -n "$tag" ]; then
+            echo "::error::This commit is already released as $tag"
+            exit 1
+          fi
+
+      - name: All checks of this commit passed
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '.check_runs[] | select(.name != "Publish the release") | [.name, .status, .conclusion // "-"] | @tsv' \
+            > checks.tsv
+          cat checks.tsv
+          if [ ! -s checks.tsv ]; then
+            echo "::error::No checks have run for this commit"
+            exit 1
+          fi
+          if grep -vE $'\tcompleted\t(success|skipped|neutral)$' checks.tsv; then
+            echo "::error::Not all checks have passed; wait for them or fix them first"
+            exit 1
+          fi
+
+      - name: Publish
+        run: |
+          version=$(git tag | scripts/next_version.sh "$BUMP")
+          echo "Next version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = true ]; then exit 0; fi
+          gh release create "$version" --target "$GITHUB_SHA" \
+            --title "$version${TITLE:+: $TITLE}" --notes "$NOTES" --generate-notes \
+            | tee -a "$GITHUB_STEP_SUMMARY"
